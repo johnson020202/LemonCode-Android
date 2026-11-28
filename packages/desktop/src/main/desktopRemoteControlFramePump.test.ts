@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { Emitter, SocketProtocol, VSBuffer } from "@lcode/rpc";
 import {
   REMOTE_CONTROL_WS_HEADER_SIZE,
   createRemoteControlFramePump,
@@ -155,4 +156,62 @@ test("stop 后幂等忽略两侧输入并解除反压", () => {
   assert.ok(pump.isStopped());
   // 停泵时若处于暂停态,应恢复底层读。
   assert.ok(pauses.includes(false));
+});
+
+test("桌面大 RPC 响应使用单一协议头，按中转消息上限顺序分片", () => {
+  const { ws, sent, closes } = makeWsSide();
+  const { port } = makePortSide();
+  const pump = createRemoteControlFramePump({ ws, port, maxFrameBytes: 32 });
+  const large = Uint8Array.from({ length: 73 }, (_, i) => i);
+  const small = Uint8Array.of(85);
+  pump.handlePortMessage(large);
+  pump.handlePortMessage(small);
+  assert.deepEqual(sent.map((piece) => piece.byteLength), [32, 32, 22, 14]);
+  assert.deepEqual(
+    Buffer.concat(sent),
+    Buffer.concat([encodeRemoteControlRegularFrame(large), encodeRemoteControlRegularFrame(small)]),
+  );
+  const onData = new Emitter<VSBuffer>();
+  const onClose = new Emitter<void>();
+  const receiver = new SocketProtocol({
+    onData: onData.event,
+    onClose: onClose.event,
+    onEnd: onClose.event,
+    write: () => {},
+    end: () => {},
+    dispose: () => {},
+    drain: async () => {},
+  });
+  const received: Uint8Array[] = [];
+  receiver.onMessage((message) => received.push(message.buffer));
+  for (const piece of sent) onData.fire(VSBuffer.wrap(piece));
+  assert.deepEqual(received.map((message) => [...message]), [[...large], [...small]]);
+  receiver.dispose();
+  onData.dispose();
+  onClose.dispose();
+  assert.equal(closes.length, 0);
+});
+
+test("超出桌面 RPC 逻辑上限时关闭桥且不发送部分响应", () => {
+  const { ws, sent, closes } = makeWsSide();
+  const { port } = makePortSide();
+  const pump = createRemoteControlFramePump({ ws, port });
+  pump.handlePortMessage(new Uint8Array(8 * 1024 * 1024 + 1));
+  assert.equal(sent.length, 0);
+  assert.equal(closes[0]?.code, 1013);
+});
+
+test("大响应发送中断走可重连关闭，不判为授权损坏", () => {
+  const { ws, sent, closes } = makeWsSide();
+  const { port } = makePortSide();
+  const send = ws.sendBinary;
+  ws.sendBinary = (piece) => {
+    if (sent.length === 1) throw new Error("test transport interruption");
+    send(piece);
+  };
+  createRemoteControlFramePump({ ws, port, maxFrameBytes: 32 }).handlePortMessage(
+    new Uint8Array(80),
+  );
+  assert.equal(sent.length, 1);
+  assert.equal(closes[0]?.code, 1013);
 });

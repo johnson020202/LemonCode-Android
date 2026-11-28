@@ -155,8 +155,9 @@ export function createRemoteControlFramePump(
         recordViolation("port-non-binary-message");
         return;
       }
-      if (data.byteLength > maxFrameBytes) {
+      if (data.byteLength > 8 * 1024 * 1024) {
         recordViolation("frame-exceeds-limit");
+        options.ws.close(1013, "RPC response exceeds limit");
         return;
       }
       // Host→手机:每条 Uint8Array 包成 Regular 帧(type:1, id:0, ack:0)写入 WS(§6.4)。
@@ -167,9 +168,14 @@ export function createRemoteControlFramePump(
       writeUInt32BE(frame, data.byteLength, 9);
       frame.set(data, REMOTE_CONTROL_WS_HEADER_SIZE);
       try {
-        options.ws.sendBinary(frame);
+        // Worker 只透传字节；手机 SocketProtocol 可跨 WS 消息还原同一帧。
+        // 每条传输消息（含首片段中的协议头）都遵守中转字节上限。
+        for (let offset = 0; offset < frame.byteLength; offset += maxFrameBytes) {
+          options.ws.sendBinary(frame.subarray(offset, offset + maxFrameBytes));
+        }
       } catch {
         recordViolation("ws-send-failed");
+        options.ws.close(1013, "RPC response delivery failed");
       }
     },
 

@@ -152,3 +152,12 @@ sequenceDiagram
 ## 手机布局关联规范（2026-09-30）
 
 [手机远控布局与输入可达性](./mobile-remote-layout.md) 定义 Web `<768px` 首屏单列、左右面板的唯一显隐所有者与跨断点保活、抽屉焦点/关闭顺序，以及设置列与动态高度、单行工具条终态、editable 安全字号、长浮层滚动和无 hover 消息动作的验收。该修复只改变客户端 presentation/局部显隐/焦点，不以缩减功能替代手机适配，不改变本规范的权限镜像、workspace 身份隔离、Host/Runtime/owner-lease、鉴权或 desktop-continuous/web-remote-replayable 边界。浏览器 fixture、真机和软键盘验证须分别报告，未执行不得写成通过。
+
+### 桌面到手机的大响应
+
+桌面帧泵仍为每条 RPC 消息生成一个 SocketProtocol Regular 帧。若完整帧超过单条
+Worker 二进制消息的上限，帧泵按顺序发送原始字节片段，每个片段不超过 1 MiB；
+手机的 SocketProtocol 已按字节流拼帧，只交付一次完整的 RPC 消息。Worker 无需改变，
+仍只透传二进制数据。手机到桌面仍按一条完整帧校验，不放宽入站限制。
+逻辑响应最多 8 MiB；超限或发送片段失败时关闭桥，不能让接收端在半帧后继续解析。
+验收：超 1 MiB 的响应能重组且后续小响应顺序不变；超过逻辑上限不得发送半帧。
