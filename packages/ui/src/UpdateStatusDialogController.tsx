@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { UpdateStatusDialog } from "@/UpdateStatusDialog.js";
-import { formatUpdateReleaseDate, getLocalizedUpdateReleaseNotes } from "@/updateReleaseNotes.js";
+import { useUpdateReleaseNotes } from "@/useUpdateReleaseNotes.js";
 import {
   deriveUpdateStatusViewModel,
   isUpdateActionCompleted,
@@ -33,15 +33,6 @@ export function UpdateStatusDialogController({
   const [autoDownloadAndInstallUpdates, setAutoDownloadAndInstallUpdates] = useState(false);
   const [updateActionInFlight, setUpdateActionInFlightState] = useState<UpdateActionInFlight>(null);
   const updateActionInFlightRef = useRef<typeof updateActionInFlight>(null);
-  const releaseNotesCacheRef = useRef(
-    new Map<
-      string,
-      {
-        releaseDateLabel: string | null;
-        releaseNotes: { title: string; markdown: string };
-      }
-    >(),
-  );
   const setUpdateActionInFlight = useCallback((nextAction: typeof updateActionInFlight) => {
     updateActionInFlightRef.current = nextAction;
     setUpdateActionInFlightState(nextAction);
@@ -63,15 +54,13 @@ export function UpdateStatusDialogController({
     releaseNotesPayload: updateReleaseNotesPayload,
     skippableVersion,
   } = renderedUpdateStatusViewModel;
-  const localizedUpdateReleaseNotes = getLocalizedUpdateReleaseNotes(
-    updateReleaseNotesPayload,
-    locale,
-  );
-  const formattedReleaseDate = formatUpdateReleaseDate(
-    updateReleaseNotesPayload?.releaseDate,
-    locale,
-  );
-  const releaseNotesCacheKey = displayVersion ? `${locale}:${displayVersion}` : null;
+  const { releaseNotes: visibleUpdateReleaseNotes, releaseDateLabel: restoredReleaseDate } =
+    useUpdateReleaseNotes({
+      releaseNotesPayload: updateReleaseNotesPayload,
+      displayVersion,
+      locale,
+      hidden: dialogPhase === "downloading",
+    });
 
   useEffect(() => {
     if (!updateStatusViewModel.displayVersion) {
@@ -112,34 +101,6 @@ export function UpdateStatusDialogController({
     };
   }, [platform]);
 
-  useEffect(() => {
-    if (!releaseNotesCacheKey || !localizedUpdateReleaseNotes) {
-      return;
-    }
-
-    // 下载中会隐藏更新日志，但 electron-updater 的 update-downloaded
-    // 事件在部分平台只稳定带 version。缓存当前版本的说明，下载完成后即使 ready
-    // 状态缺少 releaseNotes，也能把刚才隐藏的内容恢复显示。
-    releaseNotesCacheRef.current.set(releaseNotesCacheKey, {
-      releaseDateLabel: formattedReleaseDate,
-      releaseNotes: localizedUpdateReleaseNotes,
-    });
-    if (releaseNotesCacheRef.current.size > 8) {
-      const oldestCacheKey = releaseNotesCacheRef.current.keys().next().value;
-      if (oldestCacheKey) {
-        releaseNotesCacheRef.current.delete(oldestCacheKey);
-      }
-    }
-  }, [formattedReleaseDate, localizedUpdateReleaseNotes, releaseNotesCacheKey]);
-
-  const cachedReleaseNotes = releaseNotesCacheKey
-    ? releaseNotesCacheRef.current.get(releaseNotesCacheKey)
-    : undefined;
-  const restoredUpdateReleaseNotes =
-    localizedUpdateReleaseNotes ?? cachedReleaseNotes?.releaseNotes ?? null;
-  const restoredReleaseDate = formattedReleaseDate ?? cachedReleaseNotes?.releaseDateLabel ?? null;
-  const visibleUpdateReleaseNotes =
-    dialogPhase === "downloading" ? null : restoredUpdateReleaseNotes;
   const handleOpenReleaseNotesExternalUrl = useCallback(
     (url: string) => platform.openExternal(url),
     [platform],

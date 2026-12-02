@@ -8,9 +8,10 @@ APK 内自带 Node 运行时、上游本地服务端、Agent 与共享 Web 客�
 
 ## 组件所有者
 
-- `apps/android`：唯一 Activity、运行时解包、符号链接、启动与停止、WebView 容器与 SAF 上传。
+- `apps/android`：`MainActivity` + `ScanActivity`、运行时解包、符号链接、启动与停止、WebView 容器与 SAF 上传。
 - `scripts/android/`：可复现构建（Web → 服务端 bundle → Agent → Termux 运行时 → APK 资源）。
 - 运行时二进制来自 Termux 官方 apt 源，按 apt 索引逐包校验 SHA-256；不下载任意脚本执行。
+- 原生页面桥接使用 origin 白名单的 `WebMessageListener`，不提供通用 `addJavascriptInterface`。
 - 会话/任务事实由本机上游服务端与其 Agent 进程持有，不存在第二套状态。
 
 ## 本地构建
@@ -26,13 +27,15 @@ node scripts/android/verify-apk.mjs
 
 `build-standalone.mjs` 幂等：Web 产物、服务端 bundle、Agent CLI、Termux 包、精简运行时、jniLibs 与 assets 都会重建。生成目录（`.android-tools/`、`jniLibs/`、`assets/runtime/`、`assets/www/`）不入库。
 
+默认版本以 `apps/android/app/build.gradle` 为准（当前 `versionName=5.4.6.1`、`versionCode=50408`）；发布流程会把解析出的版本同时传给构建脚本和 Gradle。
+
 ## 自动构建
 
 - `.github/workflows/android-build.yml`：push main / PR / 手动触发；跑脚本测试、`pnpm typecheck`、`pnpm lint`、架构检查、移动端契约测试、独立运行时构建、Gradle 单测/lint/打包，并校验 APK 内容后上传 artifact。
-- `.github/workflows/android-upstream-sync.yml`：每 30 分钟检查上游 `lemon-casino/LemonCode` main，用普通 merge 保留 Android 适配，冲突即失败且不推送；成功后显式调用构建流程。
+- `.github/workflows/android-upstream-sync.yml`：每 6 小时检查上游 `lemon-casino/LemonCode` main，用普通 merge 保留 Android 适配，冲突即失败且不推送；成功后显式调用构建流程。
 - 轮询无法保证“每次上游 push 立即构建”；严格实时需上游仓库接入 workflow 或 webhook。
 - 当前仓库：`johnson020202/LemonCode-Android`（私有）。
-- `.github/workflows/android-release.yml`：打 `android-v*` tag 或手动运行会产出**固定密钥签名**的 release APK，并按需创建 GitHub Release。密钥保存在仓库 Secrets（`ANDROID_KEYSTORE_BASE64` 等），缺少任一项即失败，绝不回退 debug 证书。
+- `.github/workflows/android-release.yml`：打 `android-v*` tag 或手动运行会产出**固定密钥签名**的 release APK，并按需创建 GitHub Release。签名后执行 `verify-apk.mjs`，再用 `aapt dump badging` 核对包内版本与解析值一致。密钥保存在仓库 Secrets（`ANDROID_KEYSTORE_BASE64` 等），缺少任一项即失败，绝不回退 debug 证书。
 
 ## 已验证（2026-10-25）
 

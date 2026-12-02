@@ -9,7 +9,7 @@
 ## 架构与所有者
 
 ```text
-Activity（唯一原生界面）
+MainActivity + ScanActivity
   └─ AndroidRuntime.prepare：解包 assets/runtime-payload.tar → files/runtime
        └─ 建立 usr/bin、usr/lib → nativeLibraryDir 的符号链接（Android 10+ 唯一可执行位置）
   └─ AndroidRuntime.startServer：node server/entry-http.mjs，监听 127.0.0.1:<内核分配端口>
@@ -21,7 +21,7 @@ Activity（唯一原生界面）
 - **状态所有者**：本机服务端进程及其数据库是唯一事实源；原生层不缓存会话、任务或业务状态。
 - **唯一写入路径**：UI → 本机 HTTP/WSS → 上游服务；不存在桌面 Host 或第二套队列。
 - **执行位置**：所有工具调用在本机 Linux 用户空间（Android 内核 + Termux 用户空间）执行。
-- **网络**：仅回环地址允许明文；外部 HTTPS 链接交给系统浏览器；无原生 JS 桥。
+- **网络**：仅回环地址允许明文；外部 HTTPS 链接交给系统浏览器；不提供通用 `addJavascriptInterface`，仅使用 origin 白名单的 `WebMessageListener`。
 
 ## 运行时来源与完整性
 
@@ -50,7 +50,7 @@ Android 应用私有目录同时存在两个名字：`/data/user/0/<pkg>` 与 `/
 ## 与上游同步
 
 - 构建工作流每次从当前提交重新生成 Web、服务端、Agent 与运行时；不缓存跨提交的业务产物。
-- 上游同步工作流以普通 Git merge 保留 Android 适配，冲突失败不推送；平台契约指纹变化阻断无人审核构建。
+- 上游同步工作流每 6 小时检查一次，以普通 Git merge 保留 Android 适配，冲突失败不推送；平台契约指纹变化阻断无人审核构建。
 - 轮询存在延迟，不能声称“上游每次 push 立即构建”。
 
 ## 验收
@@ -63,7 +63,7 @@ Android 应用私有目录同时存在两个名字：`/data/user/0/<pkg>` 与 `/
 ## 扫码协同验收
 
 - 运行时准备完成后停留在原生首页，由用户主动选择打开本机工作区、扫码或填网址，不得自动进入工作区。扫码/同步成功仍按既定流程进入下一页面。
-- 本机欢迎页只通过 AndroidX WebMessageListener 的本机回环白名单接收 `scan` / `url` 两个无参数命令。原生同时校验主框架与来源 origin；不提供通用 JS 接口，不把配对密钥交给网页。
+- 原生通过 AndroidX `WebMessageListener` 注册 `lemonAndroid`，origin 白名单包含本机回环 origin 与精确的 MIRROR HTTPS host；`LocalBridgePolicy` 按来源、主框架和命令逐条校验。本机欢迎页仅发送 `scan` / `url`，MIRROR 仅额外允许 `notify` / `theme`；不提供通用 `addJavascriptInterface`，不把配对密钥交给网页。
 - 扫码页提供相机实时识别和系统图片选择器。截图在原生侧用同一 ML Kit QR 识别器解析；识别成功才交给 `MainActivity.handleScan`，失败停留在扫码页提示。无相机权限也能从相册识别。
 - 远程控制必须分别核验相机识别、`ScanActivity → MainActivity.handleScan` 回传、真实 Worker 配对与桌面授权，以及手机操作确实落到桌面工作区；协议单测不等于端到端通过。
 - 会话同步必须核验真实快照拉取、本机服务端导入与打开新会话；二次使用同一 grant 应被拒绝。

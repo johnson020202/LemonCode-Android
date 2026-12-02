@@ -2,7 +2,6 @@ package vin.lemon.android;
 
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.util.Locale;
 
 /** 本机 WebView 可发送给原生壳的少量命令；不接受数据或任意 URL。 */
 final class LocalBridgePolicy {
@@ -61,7 +60,8 @@ final class LocalBridgePolicy {
         try {
             URI uri = new URI(value);
             if (uri.isOpaque()) return null;
-            if (!"https".equals(uri.getScheme().toLowerCase(Locale.ROOT))) return null;
+            String scheme = uri.getScheme();
+            if (scheme == null || !"https".equalsIgnoreCase(scheme)) return null;
             if (uri.getHost() == null || uri.getRawUserInfo() != null) return null;
             return uri.toASCIIString();
         } catch (URISyntaxException exception) {
@@ -130,17 +130,8 @@ final class LocalBridgePolicy {
         }
     }
 
-    /** 页面本身也必须属于同一镜像 host。 */
+    /** 页面本身也必须属于同一镜像 host（默认 HTTPS 端口、无 userinfo）。 */
     private static boolean isMirrorPage(String pageUrl, String mirrorHost) {
-        if (mirrorHost == null || pageUrl == null) return false;
-        try {
-            URI page = new URI(pageUrl);
-            return !page.isOpaque()
-                    && "https".equalsIgnoreCase(page.getScheme())
-                    && mirrorHost.equalsIgnoreCase(page.getHost())
-                    && page.getRawUserInfo() == null;
-        } catch (URISyntaxException exception) {
-            return false;
-        }
+        return UrlPolicy.matchesMirrorHost(pageUrl, mirrorHost);
     }
 }

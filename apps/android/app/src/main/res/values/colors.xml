@@ -3,10 +3,8 @@
     <!-- iOS 风格深色调色板：纯黑底 + 分组卡片，替代 Material 默认的灰块层级。 -->
     <color name="background">#000000</color>
     <color name="background_grouped">#1C1C1E</color>
-    <color name="separator">#38383A</color>
     <color name="foreground">#FFFFFF</color>
     <color name="foreground_subtle">#8E8E93</color>
-    <color name="foreground_tertiary">#636366</color>
     <color name="primary">#FFFFFF</color>
     <color name="button_primary_fill">#FFFFFF</color>
     <color name="button_primary_text">#000000</color>

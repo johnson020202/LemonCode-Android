@@ -18,17 +18,73 @@ function encodedName(path) {
   return `lib${path.replace(/[^A-Za-z0-9]+/gu, "_")}_bin.so`;
 }
 
+async function assertFile(path) {
+  let info;
+  try {
+    info = await stat(path);
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") {
+      throw new Error(`Missing required Android packaging input: ${path}`);
+    }
+    throw error;
+  }
+  if (!info.isFile()) throw new Error(`Required Android packaging input is not a file: ${path}`);
+}
+
+async function assertDirectory(path) {
+  let info;
+  try {
+    info = await stat(path);
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") {
+      throw new Error(`Missing required Android packaging input: ${path}`);
+    }
+    throw error;
+  }
+  if (!info.isDirectory()) {
+    throw new Error(`Required Android packaging input is not a directory: ${path}`);
+  }
+}
+
+async function assertPackagingInputs({ usr, runtimeBundle, lcodeBundle, wwwDir }) {
+  for (const path of [
+    join(usr, "bin"),
+    join(usr, "lib"),
+    join(usr, "etc"),
+    join(usr, "libexec"),
+    runtimeBundle,
+    wwwDir,
+  ]) {
+    await assertDirectory(path);
+  }
+  for (const path of [
+    join(usr, "bin/node"),
+    join(usr, "etc/tls/cert.pem"),
+    join(usr, "libexec/rmt"),
+    join(runtimeBundle, "entry-http.mjs"),
+    join(runtimeBundle, "lcode-builtin.json"),
+    lcodeBundle,
+    join(wwwDir, "index.html"),
+  ]) {
+    await assertFile(path);
+  }
+}
+
 export async function packageRuntimeForApk({ root = repoRoot } = {}) {
   const source = resolve(root, ".android-tools/android-runtime");
   const appDir = resolve(root, "apps/android/app/src/main");
   const jniDir = resolve(appDir, "jniLibs/arm64-v8a");
   const assetsDir = resolve(appDir, "assets/runtime");
+  const usr = join(source, "usr");
+  const runtimeBundle = resolve(root, ".android-tools/runtime-bundle");
+  const lcodeBundle = resolve(root, "apps/lcode-cli/packages/cli/dist/lcode.cjs");
+  const wwwDir = resolve(appDir, "assets/www");
+  await assertPackagingInputs({ usr, runtimeBundle, lcodeBundle, wwwDir });
   await rm(jniDir, { recursive: true, force: true });
   await rm(assetsDir, { recursive: true, force: true });
   await mkdir(jniDir, { recursive: true });
   await mkdir(assetsDir, { recursive: true });
 
-  const usr = join(source, "usr");
   const entries = await readdir(join(usr, "bin"));
   const libEntries = await readdir(join(usr, "lib"));
 
@@ -69,14 +125,10 @@ export async function packageRuntimeForApk({ root = repoRoot } = {}) {
     await cp(join(usr, name), join(dataRoot, "usr", name), {
       recursive: true,
       dereference: true,
-    }).catch(() => {});
+    });
   }
-  const runtimeBundle = resolve(root, ".android-tools/runtime-bundle");
   await cp(runtimeBundle, join(dataRoot, "server"), { recursive: true });
-  await cp(
-    resolve(root, "apps/lcode-cli/packages/cli/dist/lcode.cjs"),
-    join(dataRoot, "server/lcode.cjs"),
-  );
+  await cp(lcodeBundle, join(dataRoot, "server/lcode.cjs"));
   // 随包分发官方内置插件（与桌面端 resources/glm/packages/* 对齐），使手机本地 lcode.cjs
   // 启动时通过 entrypointDir()/packages/*-plugin 直接完成 seed，无需联网拉取。
   const serverPackagesDir = join(dataRoot, "server/packages");
@@ -87,10 +139,14 @@ export async function packageRuntimeForApk({ root = repoRoot } = {}) {
     "lemon-workflow-plugin",
     "lcode-cua-plugin",
   ]) {
-    await cp(resolve(root, "apps/lcode-cli/packages", cliPlugin), join(serverPackagesDir, cliPlugin), {
-      recursive: true,
-      filter: (src) => !src.includes("/node_modules") && !src.endsWith(".DS_Store"),
-    });
+    await cp(
+      resolve(root, "apps/lcode-cli/packages", cliPlugin),
+      join(serverPackagesDir, cliPlugin),
+      {
+        recursive: true,
+        filter: (src) => !src.includes("/node_modules") && !src.endsWith(".DS_Store"),
+      },
+    );
   }
   for (const extraPlugin of [
     "lcode-guide-plugin",
@@ -98,21 +154,26 @@ export async function packageRuntimeForApk({ root = repoRoot } = {}) {
     "skill-creator-plugin",
     "lemon-video-studio-plugin",
   ]) {
-    await cp(resolve(root, "config/builtin-plugins", extraPlugin), join(serverPackagesDir, extraPlugin), {
-      recursive: true,
-      filter: (src) => !src.includes("/node_modules") && !src.endsWith(".DS_Store"),
-    });
+    await cp(
+      resolve(root, "config/builtin-plugins", extraPlugin),
+      join(serverPackagesDir, extraPlugin),
+      {
+        recursive: true,
+        filter: (src) => !src.includes("/node_modules") && !src.endsWith(".DS_Store"),
+      },
+    );
   }
-  await cp(resolve(root, "apps/android/app/src/main/assets/www"), join(dataRoot, "server/www"), {
-    recursive: true,
-  });
+  await cp(wwwDir, join(dataRoot, "server/www"), { recursive: true });
   await run("tar", ["-czf", join(assetsDir, "runtime-payload.tar"), "-C", dataRoot, "."]);
 
+  const nodeEntry = binaryMap.find((entry) => entry.path === "usr/bin/node");
+  if (!nodeEntry)
+    throw new Error("Runtime manifest nodePath is missing: usr/bin/node was not packaged");
   const payload = await readFile(join(assetsDir, "runtime-payload.tar"));
   const manifest = {
     schemaVersion: 1,
     abi: "arm64-v8a",
-    nodePath: binaryMap.find((entry) => entry.path === "usr/bin/node")?.soname,
+    nodePath: nodeEntry.soname,
     // 原生层据此建立符号链接，使 LD_LIBRARY_PATH 与 SONAME 契约成立。
     links: binaryMap,
     payloadBytes: payload.length,

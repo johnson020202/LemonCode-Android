@@ -69,11 +69,21 @@ jobs:
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             name="${GITHUB_REF_NAME#android-v}"
             # 不能简单去掉点："0.1.7" -> "017" 前导零不合法，Gradle 会拒绝。
-            # 按 major*10000 + minor*100 + patch 合成单调递增的整数（0.1.7 -> 107）。
-            code="$(printf '%s' "$name" | awk -F. '{
-              major=$1+0; minor=($2==""?0:$2+0); patch=($3==""?0:$3+0);
-              print major*10000 + minor*100 + patch
-            }')"
+            # minor/patch/hotfix 按 100 进制编码，支持 major.minor.patch.hotfix 并保持字典序单调：
+            # 5.4.6.1 -> 5040601，高于当前默认 versionCode 50408。
+            code="$(printf '%s' "$name" | awk -F. '
+              NF < 3 || NF > 4 { exit 1 }
+              {
+                for (i = 1; i <= NF; i++) {
+                  if ($i !~ /^[0-9]+$/ || ($i + 0) > (i == 1 ? 2100 : 99)) exit 1
+                }
+                major = $1 + 0; minor = $2 + 0; patch = $3 + 0;
+                hotfix = (NF == 4 ? $4 + 0 : 0);
+                print major * 1000000 + minor * 10000 + patch * 100 + hotfix
+              }')" || {
+              echo "Invalid Android release version '$name'; expected major.minor.patch[.hotfix] with minor/patch/hotfix below 100" >&2
+              exit 1
+            }
           else
             name="${INPUT_NAME}"
             code="${INPUT_CODE}"
@@ -85,6 +95,10 @@ jobs:
               exit 1
               ;;
           esac
+          if [ "$code" -gt 2100000000 ]; then
+            echo "Resolved versionCode '$code' exceeds Android's 2100000000 limit" >&2
+            exit 1
+          fi
           printf 'name=%s\ncode=%s\n' "$name" "$code" >> "$GITHUB_OUTPUT"
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -116,13 +130,28 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleRelease
       - name: Verify signed APK
+        env:
+          EXPECTED_VERSION_NAME: ${{ steps.v.outputs.name }}
+          EXPECTED_VERSION_CODE: ${{ steps.v.outputs.code }}
         run: |
-          apk="$(ls apps/android/app/build/outputs/apk/release/*.apk | head -1)"
-          test -n "$apk"
+          set -euo pipefail
+          apks=(apps/android/app/build/outputs/apk/release/*.apk)
+          test -f "${apks[0]}"
+          apk="${apks[0]}"
+          node scripts/android/verify-apk.mjs "$apk"
           apksigner_bin="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)"
           test -x "$apksigner_bin"
           "$apksigner_bin" verify --print-certs "$apk" | tee "$RUNNER_TEMP/certs.txt"
           ! grep -qi "CN=Android Debug" "$RUNNER_TEMP/certs.txt"
+          aapt_bin="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/aapt 2>/dev/null | sort -V | tail -1)"
+          test -x "$aapt_bin"
+          badging="$("$aapt_bin" dump badging "$apk")"
+          actual_name="$(printf '%s\n' "$badging" | awk -F"'" '/^package: / { print $6; exit }')"
+          actual_code="$(printf '%s\n' "$badging" | awk -F"'" '/^package: / { print $4; exit }')"
+          if [ "$actual_name" != "$EXPECTED_VERSION_NAME" ] || [ "$actual_code" != "$EXPECTED_VERSION_CODE" ]; then
+            echo "APK version mismatch: expected $EXPECTED_VERSION_NAME/$EXPECTED_VERSION_CODE, got $actual_name/$actual_code" >&2
+            exit 1
+          fi
           cp "$apk" "LemonCode-android-${{ steps.v.outputs.name }}-plus-arm64.apk"
           sha256sum "LemonCode-android-${{ steps.v.outputs.name }}-plus-arm64.apk" > "LemonCode-android-${{ steps.v.outputs.name }}-plus-arm64.apk.sha256"
       - uses: actions/upload-artifact@v7

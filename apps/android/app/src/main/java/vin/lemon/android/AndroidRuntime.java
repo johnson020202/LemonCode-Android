@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -42,6 +43,11 @@ final class AndroidRuntime {
      * 可延续草稿与主题；同时与原版 vin.lemon.android（31234）错开，避免双开冲突。
      */
     static final int PREFERRED_PORT = BuildConfig.PREFERRED_SERVER_PORT;
+    private static final Pattern PREFERRED_PORT_IN_USE_PATTERN = Pattern.compile(
+            "(?im)^[ \\t]*(?:Error:[ \\t]*)?listen[ \\t]+EADDRINUSE:[ \\t]*"
+                    + "address already in use[ \\t]+"
+                    + Pattern.quote("127.0.0.1:" + PREFERRED_PORT)
+                    + "(?=$|[\\s,;)])");
 
     /**
      * 当前进程自启动的 Node 服务端句柄（唯一所有者）。
@@ -50,8 +56,10 @@ final class AndroidRuntime {
      *    会误连到原版应用的服务端，导致两个应用共用原版数据库；现仅允许复用本进程亲自持有的存活子进程。
      * 2) 原实现未保存 Process 引用，重置本机数据时旧 Node 服务端仍在占用 SQLite 与回环端口；
      *    现由 stopServer() 统一终止并回收。
+     *
+     * <p>所有生命周期入口都持有 AndroidRuntime 类监视器，覆盖准备、启动、健康检查与停止，
+     * 避免 reset 与启动交错产生两个 Node 进程。
      */
-    private static final Object PROCESS_LOCK = new Object();
     private static Process activeProcess;
     private static int activePort;
 
@@ -76,7 +84,7 @@ final class AndroidRuntime {
     }
 
     /** 解包并准备运行时根目录；已准备且摘要一致时只重建链接。 */
-    static File prepare(android.content.Context context) throws IOException {
+    static synchronized File prepare(android.content.Context context) throws IOException {
         File root = new File(context.getFilesDir(), "runtime");
         String manifest = readAssetText(context.getAssets(), MANIFEST);
         String digest = requireField(manifest, "payloadSha256");
@@ -102,6 +110,13 @@ final class AndroidRuntime {
             output.write(digest.getBytes(StandardCharsets.UTF_8));
         }
         return root;
+    }
+
+    /** 在一次锁覆盖内完成准备与启动；现有分步调用仍保持兼容。 */
+    static synchronized int prepareAndStartServer(android.content.Context context)
+            throws IOException, RuntimeStartException {
+        File root = prepare(context);
+        return startServer(context, root);
     }
 
     private static void extractPayload(android.content.res.AssetManager assets, File root)
@@ -225,37 +240,37 @@ final class AndroidRuntime {
     }
 
     static void deleteRecursively(File file) {
+        // File.isDirectory() 会跟随符号链接；必须先删链接本身，绝不能递归进入 nativeLibraryDir。
+        if (Files.isSymbolicLink(file.toPath())) {
+            file.delete();
+            return;
+        }
         if (file.isDirectory()) {
             File[] children = file.listFiles();
             if (children != null) for (File child : children) deleteRecursively(child);
         }
-        // 符号链接只删除链接本身，绝不跟随到 nativeLibraryDir。
         file.delete();
     }
 
     /** 停止本进程启动的 Node 服务端（用于清除本机数据并重启前释放文件句柄与端口）。 */
-    static void stopServer() {
-        Process owned;
-        synchronized (PROCESS_LOCK) {
-            owned = activeProcess;
-            activeProcess = null;
-            activePort = 0;
-        }
+    static synchronized void stopServer() {
+        Process owned = activeProcess;
+        activeProcess = null;
+        activePort = 0;
         killQuietly(owned);
     }
 
     /** 启动本机服务端并等待 /api/server-info 真实可访问；返回监听端口。 */
-    static int startServer(android.content.Context context, File root) throws RuntimeStartException {
-        // 若本进程自己启动的服务端仍然存活且健康，直接复用同一端口，避免重复拉起子进程。
-        synchronized (PROCESS_LOCK) {
-            if (activeProcess != null && activeProcess.isAlive() && activePort > 0
-                    && isServerHealthy(activePort)) {
-                return activePort;
-            }
-            killQuietly(activeProcess);
-            activeProcess = null;
-            activePort = 0;
+    static synchronized int startServer(android.content.Context context, File root)
+            throws RuntimeStartException {
+        // 锁内二次检查：并发调用必须复用本进程已持有的健康进程，不得再拉起第二个 Node。
+        if (activeProcess != null && activeProcess.isAlive() && activePort > 0
+                && isServerHealthy(activePort)) {
+            return activePort;
         }
+        killQuietly(activeProcess);
+        activeProcess = null;
+        activePort = 0;
 
         File node = new File(root, "usr/bin/node");
         File server = new File(root, "server/entry-http.mjs");
@@ -328,6 +343,12 @@ final class AndroidRuntime {
         try {
             port = waitForPort(process, log, START_TIMEOUT_MILLIS);
         } catch (RuntimeStartException preferredPortFailure) {
+            // 只有 Node 主服务 listen EADDRINUSE 且地址精确为首选端口才回退；
+            // 内部组件端口冲突或缺少端口的错误必须保留首个日志并直接失败。
+            if (!isPreferredPortInUse(preferredPortFailure.getMessage())) {
+                killQuietly(process);
+                throw preferredPortFailure;
+            }
             // 首选端口被同机其它进程（如共存的另一个客户端实例）占用时，绝不盲连外部端口，
             // 而是立即清理失败进程并让内核分配空闲端口（LCODE_SERVER_PORT=0），确保数据完全隔离。
             killQuietly(process);
@@ -348,22 +369,15 @@ final class AndroidRuntime {
             killQuietly(process);
             throw readinessFailure;
         }
-        synchronized (PROCESS_LOCK) {
-            activeProcess = process;
-            activePort = port;
-        }
+        activeProcess = process;
+        activePort = port;
         return port;
     }
 
     /** 检查当前记录的服务端进程是否仍在存活且本地回环健康接口可用。 */
-    static boolean isCurrentServerAlive() {
-        Process process;
-        int port;
-        synchronized (PROCESS_LOCK) {
-            process = activeProcess;
-            port = activePort;
-        }
-        return process != null && process.isAlive() && port > 0 && isServerHealthy(port);
+    static synchronized boolean isCurrentServerAlive() {
+        return activeProcess != null && activeProcess.isAlive()
+                && activePort > 0 && isServerHealthy(activePort);
     }
 
     /** 检查本进程已持有的服务端端口是否正常响应。 */
@@ -471,6 +485,14 @@ final class AndroidRuntime {
             // 日志仍在并发写入；下一拍继续读取。
         }
         return offset;
+    }
+
+    /** 仅把 Node 主服务且精确指向首选端口的地址占用日志视为可回退信号。 */
+    static boolean isPreferredPortInUse(CharSequence startupLog) {
+        if (startupLog == null) return false;
+        // Agent、inspector 等内部组件也会 listen 并可能报 EADDRINUSE；
+        // 只认标准 listen 错误行与精确回环地址，避免掩盖真正的启动失败。
+        return PREFERRED_PORT_IN_USE_PATTERN.matcher(startupLog).find();
     }
 
     static int extractPort(CharSequence text) {

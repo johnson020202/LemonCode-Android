@@ -666,14 +666,15 @@ function MobilePairingGate({ route }: { route: PairingDeepLinkRoute }) {
 
 function installLocalWebSocketAutoReconnect(
   wsUrl: string,
-  onReconnectReady: (nextSocket: WebSocket, bindClose: (closeHandler: () => void) => void) => void,
+  initialSocket: WebSocket | null,
+  onReconnectReady: (nextSocket: WebSocket, onClose: () => void) => void,
 ): { onInitialClose: () => void } {
   const BACKOFF_MS = [250, 500, 1_000, 2_000] as const;
   let attempt = 0;
   let reconnecting = false;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let retryWake: (() => void) | null = null;
-  let activeSocket: WebSocket | null = null;
+  let activeSocket: WebSocket | null = initialSocket;
 
   const waitStep = (): Promise<void> =>
     new Promise((resolve) => {
@@ -715,11 +716,9 @@ function installLocalWebSocketAutoReconnect(
           activeSocket = nextWs;
           attempt = 0;
           reconnecting = false;
-          onReconnectReady(nextWs, (onClose) => {
-            nextWs.addEventListener("close", () => {
-              if (activeSocket === nextWs) activeSocket = null;
-              onClose();
-            });
+          onReconnectReady(nextWs, () => {
+            if (activeSocket === nextWs) activeSocket = null;
+            triggerReconnect();
           });
           return;
         } catch {
@@ -748,8 +747,15 @@ function installLocalWebSocketAutoReconnect(
     });
   }
 
+  if (activeSocket && activeSocket.readyState !== WebSocket.OPEN) {
+    triggerReconnect();
+  }
+
   return {
-    onInitialClose: () => triggerReconnect(),
+    onInitialClose: () => {
+      if (activeSocket === initialSocket) activeSocket = null;
+      triggerReconnect();
+    },
   };
 }
 
@@ -783,15 +789,19 @@ async function bootstrapWebApp() {
   }
 
   try {
+    let initialSocket: WebSocket | null = null;
     let handleClose: () => void = () => {};
     const services = await connectViaWebSocket(bootstrap.wsUrl, {
+      onOpenSocket: (socket) => {
+        initialSocket = socket;
+      },
       onClose: () => handleClose(),
     });
     const autoReconnect = installLocalWebSocketAutoReconnect(
       bootstrap.wsUrl,
-      (nextWs, bindClose) => {
-        services.replaceSocket?.(nextWs);
-        bindClose(() => autoReconnect.onInitialClose());
+      initialSocket,
+      (nextWs, onClose) => {
+        services.replaceSocket?.(nextWs, onClose);
         window.dispatchEvent(new Event("online"));
       },
     );

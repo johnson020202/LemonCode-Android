@@ -372,9 +372,6 @@ export function ModelProviderSection({
     useState<BuiltinModelProviderId | null>(null);
   const [codingPlanDisconnectProviderId, setCodingPlanDisconnectProviderId] =
     useState<BuiltinModelProviderId | null>(null);
-  // 死代码清理：refreshToken 只被已下线的原生购买面板消费，这里仅保留 setter 供
-  // 登录/解绑后的 refreshCodingPlanProducts 契约调用（保持共享 helper 签名不变）。
-  const [, setCodingPlanProductsRefreshToken] = useState(0);
   const [pendingCreatedProviderId, setPendingCreatedProviderId] = useState<string | null>(null);
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const [creatingProvider, setCreatingProvider] = useState(false);
@@ -540,9 +537,8 @@ export function ModelProviderSection({
     });
   }, [connectionSelections]);
 
-  const refreshCodingPlanProducts = useCallback(() => {
-    setCodingPlanProductsRefreshToken((current) => current + 1);
-  }, []);
+  // 原生购买面板已下线；保留共享 helper 的契约调用，不再触发只写不读的 state。
+  const refreshCodingPlanProducts = useCallback(() => undefined, []);
 
   const refreshCodingPlanPurchaseTokenState = useCallback(
     async (
@@ -912,9 +908,6 @@ export function ModelProviderSection({
         });
         await refreshCodingPlanPurchaseTokenState({ clearUserWhenLoggedOut: true });
         await refresh();
-        // 解绑后 batch-preview 的订阅/鉴权态已经失效，套餐卡片内部缓存必须刷新，
-        // 否则按钮会继续沿用解绑前的 purchased 或 authenticated 状态。
-        refreshCodingPlanProducts();
         // unlink 前的 React 闭包里仍可能保留旧 Start/Coding provider key。
         // 解绑按钮只等待本地 logout 和 provider 列表刷新；权益 hook 会在新 provider 快照落地后清空旧状态。
       } catch (error) {
@@ -937,7 +930,6 @@ export function ModelProviderSection({
       modelSelectionService,
       refresh,
       refreshCodingPlanEntitlements,
-      refreshCodingPlanProducts,
       refreshCodingPlanPurchaseTokenState,
     ],
   );

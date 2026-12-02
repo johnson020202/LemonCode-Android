@@ -66,7 +66,8 @@ import java.util.Set;
  */
 public final class MainActivity extends Activity {
     private static final String PREFERENCES = "runtime";
-    private static final String LAST_ORIGIN = "last_origin";
+    private static final String PERMISSION_PREFERENCES = "permissions";
+    private static final String NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested";
     private static final String LAST_PAGE = "last_page";
     private static final int FILE_PICKER = 31;
     private static final int SCAN_REQUEST = 32;
@@ -122,6 +123,7 @@ public final class MainActivity extends Activity {
             + "window.WebSocket=TrackedWebSocket;})();";
 
     private SharedPreferences preferences;
+    private SharedPreferences permissionPreferences;
     private View homePanel;
     private View webPanel;
     private android.widget.FrameLayout webContainer;
@@ -133,7 +135,7 @@ public final class MainActivity extends Activity {
     private ProgressBar loadProgress;
     private WebView webView;
     private UrlPolicy.LocalOrigin activeOrigin;
-    private int activePort;
+    private volatile int activePort;
     private AlertDialog prompt;
     private ValueCallback<Uri[]> pendingFiles;
     private WebView fileOwner;
@@ -144,6 +146,10 @@ public final class MainActivity extends Activity {
     /** 已有启动线程时登记的页面唤醒回调；启动成功后只执行一次。 */
     private Runnable afterRuntimeReady;
     private boolean syncing;
+    private volatile int resetGeneration;
+    private boolean resetting;
+    private java.io.File pendingInstallApk;
+    private boolean installPermissionRequested;
     private String pendingRestore;
     private SystemBarHelper systemBarHelper;
     /** 已到达但页面尚未就绪的 OAuth 回调；页面确认收到后清除。 */
@@ -162,6 +168,7 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         preferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE);
+        permissionPreferences = getSharedPreferences(PERMISSION_PREFERENCES, MODE_PRIVATE);
         // MIRROR 由 Worker 托管，不必等待本机 Node；local 记录仍等真实端口。
         pendingRestore = preferences.getString(LAST_PAGE, null);
         homePanel = findViewById(R.id.home_panel);
@@ -285,15 +292,13 @@ public final class MainActivity extends Activity {
      * 只是不再发系统通知。
      */
     private void requestNotificationPermission() {
-        if (Build.VERSION.SDK_INT < 33) {
-            TaskNotifications.ensureChannels(this);
-            return;
-        }
+        TaskNotifications.ensureChannels(this);
+        if (Build.VERSION.SDK_INT < 33) return;
         if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
-                == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            TaskNotifications.ensureChannels(this);
-            return;
-        }
+                == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        // 请求标记独立于本机数据，清除工作区后也不该反复打扰用户。
+        if (permissionPreferences.getBoolean(NOTIFICATION_PERMISSION_REQUESTED, false)) return;
+        permissionPreferences.edit().putBoolean(NOTIFICATION_PERMISSION_REQUESTED, true).apply();
         requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},
                 NOTIFICATION_PERMISSION);
     }
@@ -362,9 +367,31 @@ public final class MainActivity extends Activity {
 
             @Override public void onDownloaded(java.io.File apk) {
                 updateStatus.setText(R.string.update_idle);
-                Updater.install(MainActivity.this, apk);
+                installDownloadedApk(apk);
             }
         });
+    }
+
+    private void installDownloadedApk(java.io.File apk) {
+        pendingInstallApk = apk;
+        installPermissionRequested = false;
+        startPendingInstall();
+    }
+
+    private void startPendingInstall() {
+        java.io.File apk = pendingInstallApk;
+        if (apk == null) return;
+        Updater.InstallResult result = Updater.install(this, apk,
+                () -> installPermissionRequested = true);
+        if (result != Updater.InstallResult.PERMISSION_REQUIRED) pendingInstallApk = null;
+    }
+
+    private void resumePendingInstall() {
+        if (pendingInstallApk == null || !installPermissionRequested) return;
+        installPermissionRequested = false;
+        if (Build.VERSION.SDK_INT >= 26
+                && !getPackageManager().canRequestPackageInstalls()) return;
+        startPendingInstall();
     }
 
     /** 发现新版本时展示更新日志并给出下载/稍后两条路（对齐主流客户端的更新体验）。 */
@@ -452,7 +479,7 @@ public final class MainActivity extends Activity {
             @Override public void onDownloaded(java.io.File apk) {
                 updateStatus.setText(R.string.update_idle);
                 dismissQuietly(progress);
-                Updater.install(MainActivity.this, apk);
+                installDownloadedApk(apk);
             }
         });
         if (!accepted) {
@@ -471,21 +498,10 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * 镜像页窄屏布局修正：让供应商列表在手机上可见，且不与详情区重叠。
-     *
-     * <p>选择器对准该构建里**真实存在**的类（已在部署 CSS 里核对）：
-     * <ul>
-     *   <li>{@code @min-[48rem]/provider-settings:block} —— 导航列，宽度 ≥768px 才显示</li>
-     *   <li>{@code @min-[48rem]/provider-settings:grid-cols-[208px_minmax(0,1fr)]} —— 两列栅格</li>
-     * </ul>
-     * 上一版只放了 {@code display:block} 却用本机版的
-     * {@code data-model-provider-split-panel} 补列宽，而该构建没有这个属性，
-     * 结果栅格没分列、图标列压在了详情上。这次两个都在，可见与不重叠同时满足。
+     * 镜像页窄屏布局修正：远控镜像直接加载桌面端构建产物，这里把容器查询隐藏的供应商导航改为顶部横滑栏，
+     * 并让单行已添加模型与二级模型菜单在窄屏下折行/横滑，避免长模型名被挤成 0px。
      */
     private void injectMirrorNarrowLayoutFix(WebView view) {
-        // 远控镜像直接加载桌面端构建产物：除让被容器查询隐藏的供应商导航改为顶部横滑栏并防止遮挡外，
-        // 还须将单行「已添加模型」与模型选择二级菜单在窄屏下改为可读可横滑布局，避免长模型名被
-        // contextWindow/视觉徽标与操作按钮挤成 0px。
         String css = "@media (max-width:767px){"
                 + "[class*='provider-settings:grid-cols-'],[data-model-provider-split-panel]{"
                 + "grid-template-columns:minmax(0,1fr)!important"
@@ -612,21 +628,20 @@ public final class MainActivity extends Activity {
      * 已有启动在进行时只登记 {@code onReady}，不重复启动。
      */
     private void startRuntime(Runnable onReady) {
-        if (starter != null) {
+        if (starter != null || resetting) {
             if (onReady != null) afterRuntimeReady = onReady;
             return;
         }
         connectButton.setEnabled(false);
         if (homePanel.getVisibility() == View.VISIBLE) status.setText(R.string.starting_runtime);
+        final int generation = resetGeneration;
         starter = new Thread(() -> {
             try {
-                File root = AndroidRuntime.prepare(this);
-                final int port = AndroidRuntime.startServer(this, root);
+                final int port = AndroidRuntime.prepareAndStartServer(this);
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
+                    if (isFinishing() || isDestroyed() || generation != resetGeneration) return;
                     activePort = port;
                     activeOrigin = new UrlPolicy.LocalOrigin(port);
-                    preferences.edit().putString(LAST_ORIGIN, activeOrigin.origin()).apply();
                     connectButton.setEnabled(true);
                     scanButton.setEnabled(true);
                     previousOrigin.setText(getString(R.string.local_origin, activeOrigin.origin()));
@@ -652,7 +667,7 @@ public final class MainActivity extends Activity {
                 final String message = exception.getMessage() == null
                         ? exception.getClass().getSimpleName() : exception.getMessage();
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
+                    if (isFinishing() || isDestroyed() || generation != resetGeneration) return;
                     starter = null;
                     afterRuntimeReady = null;
                     connectButton.setEnabled(true);
@@ -693,12 +708,20 @@ public final class MainActivity extends Activity {
     private void launchRuntime(String initialUrl) {
         UrlPolicy.LocalOrigin origin = activeOrigin;
         if (origin == null && (initialUrl == null
-                || UrlPolicy.localNavigation(null, initialUrl) != UrlPolicy.Navigation.MIRROR)) {
+                || UrlPolicy.localNavigation(null, mirrorSessionHost, initialUrl)
+                        != UrlPolicy.Navigation.MIRROR)) {
             startRuntime();
             return;
         }
         String target = initialUrl == null ? origin.launchUrl() : initialUrl;
-        if (!UrlPolicy.isInApp(origin, target)) {
+        UrlPolicy.Navigation action = UrlPolicy.localNavigation(origin, mirrorSessionHost, target);
+        if (action != UrlPolicy.Navigation.IN_APP && action != UrlPolicy.Navigation.MIRROR) {
+            toast(R.string.navigation_blocked);
+            return;
+        }
+        // 模式或精确 host 变化时必须重建唯一 WebView，WebMessage 白名单不能沿用旧会话。
+        String targetMirrorHost = action == UrlPolicy.Navigation.MIRROR ? mirrorHostOf(target) : null;
+        if (action == UrlPolicy.Navigation.MIRROR && targetMirrorHost == null) {
             toast(R.string.navigation_blocked);
             return;
         }
@@ -707,17 +730,7 @@ public final class MainActivity extends Activity {
         pickerInFlight = false;
         pendingFiles = null;
         fileOwner = null;
-        // 记录镜像会话的 host，供后续同源文件选择放行；本机页面重置为 null。
-        if (initialUrl != null && UrlPolicy.localNavigation(origin, initialUrl) == UrlPolicy.Navigation.MIRROR) {
-            try {
-                mirrorSessionHost = new java.net.URI(initialUrl).getHost();
-            } catch (java.net.URISyntaxException ignored) {
-                mirrorSessionHost = null;
-            }
-        } else {
-            // 本机工作或外部页面都不能沿用旧 MIRROR 的 host 白名单。
-            mirrorSessionHost = null;
-        }
+        mirrorSessionHost = targetMirrorHost;
         pendingMirrorRecovery = null;
         // 只有镜像页需要后台保活：本机工作区的会话跑在手机内部，进程被杀不影响电脑。
         // 首次页面加载仍处于前台。补拍只由 onPause/onStop 的真实后台边界启动，
@@ -757,7 +770,7 @@ public final class MainActivity extends Activity {
             // 这里把镜像 host 也注册进白名单，由 LocalBridgePolicy 逐条命令再校验：
             // 只有 notify 允许来自镜像页，扫码/打开浏览器/主题等仍限本机。
             java.util.Set<String> bridgeOrigins = new java.util.LinkedHashSet<>();
-            if (origin != null) bridgeOrigins.add(origin.origin());
+            if (origin != null && mirrorSessionHost == null) bridgeOrigins.add(origin.origin());
             if (mirrorSessionHost != null) bridgeOrigins.add("https://" + mirrorSessionHost);
             WebViewCompat.addWebMessageListener(view, "lemonAndroid",
                     bridgeOrigins,
@@ -812,34 +825,32 @@ public final class MainActivity extends Activity {
 
             @Override public void onPageStarted(WebView source, String url, android.graphics.Bitmap icon) {
                 if (source != webView) return;
-                if (mirrorSessionHost != null && UrlPolicy.localNavigation(origin, url)
+                if (!UrlPolicy.isInApp(origin, mirrorSessionHost, url)) {
+                    source.stopLoading();
+                    failSession(source, R.string.navigation_blocked);
+                    return;
+                }
+                if (!navigationMatchesSession(origin, url)) {
+                    source.stopLoading();
+                    source.post(() -> {
+                        if (webView == source) launchRuntime(url);
+                    });
+                    return;
+                }
+                if (UrlPolicy.localNavigation(origin, mirrorSessionHost, url)
                         == UrlPolicy.Navigation.MIRROR) {
                     // 尽早包装；加载完成后再幂等确认，新 Worker 使用页面自身实现。
                     injectMirrorLivenessFallback(source);
                 }
                 // 新页面等于新 JS 上下文：允许同一条回调在这个页面上重新投递。
                 pageGeneration += 1;
-                if (!UrlPolicy.isInApp(origin, url)) {
-                    source.stopLoading();
-                    failSession(source, R.string.navigation_blocked);
-                }
             }
 
             @Override public void onPageFinished(WebView source, String url) {
                 if (source != webView) return;
                 rememberPage(url);
-                // 镜像页窄屏下让供应商列表可切换。
-                //
-                // 那份部署构建把导航列包在容器查询里，要求宽度 ≥768px；手机只有
-                // 392px，整列被隐藏，只剩当前一个供应商。
-                //
-                // 只放开 display 会压出重叠（上一版的错）：那次用的是本机版的
-                // data-model-provider-split-panel，而该构建里根本没有这个属性
-                // （grep 命中 0 次），于是只有 display 生效、栅格没分列，图标列就
-                // 压在详情区上。这次对准该构建里真实存在的两个类：导航列
-                // `provider-settings:block` 与栅格 `provider-settings:grid-cols-[...]`，
-                // 同时补上列宽，可见性与不重叠一起满足。
                 if (mirrorSessionHost != null) {
+                    // 镜像页加载桌面构建产物，需要补窄屏供应商导航/模型列表样式与旧 Worker 探活。
                     injectMirrorNarrowLayoutFix(source);
                     injectMirrorLivenessFallback(source);
                     pendingMirrorRecovery = null;
@@ -857,7 +868,7 @@ public final class MainActivity extends Activity {
                     WebView source, WebResourceRequest request, WebResourceError error) {
                 if (source != webView || !request.isForMainFrame()) return;
                 // 电梯/飞行模式/切网不是取消配对；保留 URL 与 LAST_PAGE，联网后原地恢复。
-                if (mirrorSessionHost != null && UrlPolicy.localNavigation(origin,
+                if (mirrorSessionHost != null && UrlPolicy.localNavigation(origin, mirrorSessionHost,
                         request.getUrl().toString()) == UrlPolicy.Navigation.MIRROR) {
                     rememberPage(request.getUrl().toString());
                     pendingMirrorRecovery = request.getUrl().toString();
@@ -869,12 +880,13 @@ public final class MainActivity extends Activity {
 
             @Override public boolean onRenderProcessGone(WebView source, RenderProcessGoneDetail detail) {
                 String currentUrl = source.getUrl();
-                if (currentUrl != null && UrlPolicy.isInApp(activeOrigin, currentUrl)) {
+                if (currentUrl != null && UrlPolicy.isInApp(activeOrigin, mirrorSessionHost, currentUrl)) {
                     if (mirrorSessionHost != null) pendingMirrorRecovery = currentUrl;
                     rememberPage(currentUrl);
+                    String savedMirrorHost = mirrorSessionHost;
                     source.post(() -> {
                         if (webView == source) {
-                            disposeWebView();
+                            mirrorSessionHost = savedMirrorHost;
                             launchRuntime(currentUrl);
                         }
                     });
@@ -996,6 +1008,23 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private static String mirrorHostOf(String url) {
+        return UrlPolicy.httpsDefaultPortHost(url);
+    }
+
+    private boolean navigationMatchesSession(UrlPolicy.LocalOrigin origin, String url) {
+        UrlPolicy.Navigation action = UrlPolicy.localNavigation(origin, mirrorSessionHost, url);
+        if (action == UrlPolicy.Navigation.IN_APP) {
+            return mirrorSessionHost == null;
+        }
+        if (action == UrlPolicy.Navigation.MIRROR) {
+            String targetHost = mirrorHostOf(url);
+            return mirrorSessionHost != null && targetHost != null
+                    && mirrorSessionHost.equalsIgnoreCase(targetHost);
+        }
+        return false;
+    }
+
     private boolean handleNavigation(String url) {
         // 页面内直接跳 lcode://oauth/callback 时同样要交给 OAuth 服务，
         // 不能按普通外链拦掉，否则内嵌授权页完成后结果会被丢弃。
@@ -1005,8 +1034,12 @@ public final class MainActivity extends Activity {
             deliverOAuthCallback();
             return true;
         }
-        UrlPolicy.Navigation action = UrlPolicy.localNavigation(activeOrigin, url);
+        UrlPolicy.Navigation action = UrlPolicy.localNavigation(activeOrigin, mirrorSessionHost, url);
         if (action == UrlPolicy.Navigation.IN_APP || action == UrlPolicy.Navigation.MIRROR) {
+            if (!navigationMatchesSession(activeOrigin, url)) {
+                launchRuntime(url);
+                return true;
+            }
             return false;
         }
         if (action == UrlPolicy.Navigation.EXTERNAL_HTTPS) {
@@ -1017,7 +1050,7 @@ public final class MainActivity extends Activity {
                     .setMessage(getString(R.string.external_message, destination))
                     .setNegativeButton(R.string.cancel, null)
                     .setPositiveButton(R.string.external_open, (dialog, which) -> {
-                        if (UrlPolicy.localNavigation(activeOrigin, url)
+                        if (UrlPolicy.localNavigation(activeOrigin, mirrorSessionHost, url)
                                 != UrlPolicy.Navigation.EXTERNAL_HTTPS) return;
                         try {
                             startActivity(new Intent(Intent.ACTION_VIEW, target)
@@ -1096,7 +1129,7 @@ public final class MainActivity extends Activity {
     }
 
     private void startCopySync(ScanPayload payload) {
-        if (activeOrigin == null || activePort <= 0) {
+        if (resetting || activeOrigin == null || activePort <= 0) {
             toast(R.string.scan_runtime_not_ready);
             return;
         }
@@ -1104,18 +1137,27 @@ public final class MainActivity extends Activity {
         syncing = true;
         scanButton.setEnabled(false);
         final int port = activePort;
+        final int generation = resetGeneration;
         toast(R.string.scan_syncing);
         new Thread(() -> {
             try {
                 String snapshot = CopyClient.fetch(payload);
+                // 拉取后、导入前重新校验代际与端口：跨重置的旧快照不得写入新运行时。
+                if (generation != resetGeneration || activePort != port) {
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        syncing = false;
+                        scanButton.setEnabled(true);
+                    });
+                    return;
+                }
                 String sessionId = DeviceSyncClient.importSnapshot(port, snapshot);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     syncing = false;
                     scanButton.setEnabled(true);
                     UrlPolicy.LocalOrigin current = activeOrigin;
-                    if (current == null) {
-                        toast(R.string.sync_failed);
+                    if (generation != resetGeneration || activePort != port || current == null) {
                         return;
                     }
                     toast(R.string.sync_completed);
@@ -1126,6 +1168,7 @@ public final class MainActivity extends Activity {
                     if (isFinishing() || isDestroyed()) return;
                     syncing = false;
                     scanButton.setEnabled(true);
+                    if (generation != resetGeneration || activePort != port) return;
                     toast(messageFor(exception.failure()));
                 });
             }
@@ -1148,27 +1191,12 @@ public final class MainActivity extends Activity {
     private String mirrorSessionHost;
 
     private boolean isFileChooserSourceTrusted(String url) {
-        if (url == null || activeOrigin == null) return false;
-        UrlPolicy.Navigation action = UrlPolicy.localNavigation(activeOrigin, url);
-        if (action == UrlPolicy.Navigation.IN_APP || action == UrlPolicy.Navigation.MIRROR) {
-            return true;
-        }
-        // 镜像 SPA 的 history.pushState 会把路径改出 /p/ 前缀，但同一 host 的远控页仍可信。
-        if (mirrorSessionHost != null) {
-            try {
-                java.net.URI uri = new java.net.URI(url);
-                if ("https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null
-                        && uri.getHost().equals(mirrorSessionHost)) {
-                    return true;
-                }
-            } catch (java.net.URISyntaxException ignored) {}
-        }
-        return false;
+        return UrlPolicy.isTrustedFileChooserSource(activeOrigin, mirrorSessionHost, url);
     }
 
     private boolean chooseFiles(WebView source, ValueCallback<Uri[]> callback,
                                 WebChromeClient.FileChooserParams params) {
-        if (pickerInFlight || source != webView || activeOrigin == null
+        if (pickerInFlight || source != webView
                 || !isFileChooserSourceTrusted(source.getUrl())
                 || (params.getMode() != WebChromeClient.FileChooserParams.MODE_OPEN
                 && params.getMode() != WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)) {
@@ -1225,7 +1253,7 @@ public final class MainActivity extends Activity {
         pendingFiles = null;
         fileOwner = null;
         if (callback == null) return;
-        if (resultCode != RESULT_OK || data == null || owner != webView || activeOrigin == null
+        if (resultCode != RESULT_OK || data == null || owner != webView
                 || !isFileChooserSourceTrusted(owner.getUrl())) {
             callback.onReceiveValue(null);
             return;
@@ -1303,7 +1331,8 @@ public final class MainActivity extends Activity {
         }
         // 前台断网后恢复只探活；后台补拍已由 onPause 负责，避免重复启动。
         if (hasWindowFocus()) MirrorKeepAliveService.stop(this);
-        if (pendingMirrorRecovery != null && UrlPolicy.isInApp(activeOrigin, pendingMirrorRecovery)) {
+        if (pendingMirrorRecovery != null
+                && UrlPolicy.isInApp(activeOrigin, mirrorSessionHost, pendingMirrorRecovery)) {
             view.loadUrl(pendingMirrorRecovery);
         } else {
             view.evaluateJavascript(PROBE_SCRIPT, null);
@@ -1376,14 +1405,20 @@ public final class MainActivity extends Activity {
         if (webView != null) {
             WebBackForwardList history = webView.copyBackForwardList();
             int previous = history.getCurrentIndex() - 1;
-            if (previous >= 0 && UrlPolicy.isInApp(activeOrigin,
+            if (previous >= 0 && UrlPolicy.isInApp(activeOrigin, mirrorSessionHost,
                     history.getItemAtIndex(previous).getUrl())) {
                 cancelFileCallback();
                 webView.goBack();
-            } else if (UrlPolicy.localNavigation(activeOrigin, webView.getUrl())
-                    == UrlPolicy.Navigation.MIRROR) {
-                // 关闭镜像页回到本机客户端；两个 origin 的存储互不可见。
-                launchRuntime();
+            } else if (mirrorSessionHost != null
+                    || UrlPolicy.localNavigation(activeOrigin, mirrorSessionHost, webView.getUrl())
+                            == UrlPolicy.Navigation.MIRROR) {
+                // 关闭镜像页回到本机客户端；若本机运行时尚未就绪则退回首页并触发启动。
+                if (activeOrigin != null) {
+                    launchRuntime();
+                } else {
+                    showHome();
+                    startRuntime();
+                }
             } else {
                 showHome();
             }
@@ -1397,15 +1432,21 @@ public final class MainActivity extends Activity {
     }
 
     private void confirmReset() {
+        if (starter != null || syncing || resetting) {
+            toast(R.string.runtime_busy);
+            return;
+        }
         showPrompt(new AlertDialog.Builder(this).setTitle(R.string.reset_title)
                 .setMessage(R.string.reset_message)
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.reset_confirm, (dialog, which) -> {
-                    // 运行时线程还在解包/启动时删目录会与写入竞争；宁可让用户稍后重试。
-                    if (starter != null) {
+                    // 运行时启动、会话同步或重置正在进行时禁止并发删目录与写入竞争。
+                    if (starter != null || syncing || resetting) {
                         toast(R.string.runtime_busy);
                         return;
                     }
+                    resetting = true;
+                    resetGeneration += 1;
                     disposeWebView();
                     CookieManager.getInstance().removeAllCookies(null);
                     WebStorage.getInstance().deleteAllData();
@@ -1429,6 +1470,7 @@ public final class MainActivity extends Activity {
                         AndroidRuntime.deleteRecursively(new File(getFilesDir(), "workspace"));
                         runOnUiThread(() -> {
                             if (isFinishing() || isDestroyed()) return;
+                            resetting = false;
                             forgetButton.setEnabled(true);
                             // 远控只依赖 Worker；清理完成后即可重新扫码，不等本机 Node。
                             scanButton.setEnabled(true);
@@ -1473,6 +1515,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         // 立刻结束前台可见页的后台服务，也取消尚未投递的补拍请求。
         MirrorKeepAliveService.stop(this);
+        resumePendingInstall();
         WebView view = webView;
         if (view != null && mirrorSessionHost != null) {
             // 前台交给页面定时器，服务释放 WakeLock；恢复等待中的重连与 socket 探活。

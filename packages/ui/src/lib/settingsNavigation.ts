@@ -36,6 +36,13 @@ const SETTINGS_SECTION_INTENT_KEY = "lcode-settings-section-intent",
 const SETTINGS_MODEL_PROVIDER_ID_INTENT_KEY = "lcode-settings-model-provider-id-intent";
 const SETTINGS_SECTION_INTENT_EVENT = "lcode:settings-section-intent",
   SETTINGS_LAST_SECTION_STORAGE_KEY = "lcode-settings-last-section";
+const LEGACY_SETTINGS_INTENT_KEYS = [
+  SETTINGS_USAGE_TAB_INTENT_KEY,
+  SETTINGS_PLUGIN_TAB_INTENT_KEY,
+  SETTINGS_PLUGIN_ORIGIN_INTENT_KEY,
+  SETTINGS_PLUGIN_SCOPE_KEY_INTENT_KEY,
+  SETTINGS_MODEL_PROVIDER_ID_INTENT_KEY,
+] as const;
 const HIDDEN_SETTINGS_SECTIONS = new Set<SettingsSectionId>([
   // 产品语义：定时任务是 workspace 主视图，不能再作为设置页分区出现。
   // 注意：hooks 已是正式设置页分区，不在此列。
@@ -50,6 +57,7 @@ const HIDDEN_SETTINGS_SECTIONS = new Set<SettingsSectionId>([
 
 interface SettingsSectionIntentEventDetail {
   section: SettingsSectionId;
+  intentId?: string;
   pluginTab?: SettingsPluginTabTarget;
   pluginOrigin?: SettingsPluginNavigationOrigin;
   pluginScopeKey?: string;
@@ -57,9 +65,20 @@ interface SettingsSectionIntentEventDetail {
   modelProviderId?: string;
 }
 
+interface StoredSettingsSectionIntent {
+  version: 1;
+  intent: SettingsSectionIntentEventDetail;
+}
+
 export interface SettingsModelProviderTarget {
   providerId: string;
 }
+
+let intentSequence = 0;
+let latestIntentId: string | undefined;
+// React Strict Mode 会在同一轮渲染中双执行 state initializer。意图读取只 snapshot，
+// 等所有同步 consumer 读完后再清存储，避免第一个 consumer 清掉后续字段。
+let consumptionSnapshot: SettingsSectionIntentEventDetail | undefined;
 
 function isSettingsSectionId(value: string): value is SettingsSectionId {
   return (
@@ -85,6 +104,14 @@ function isSettingsSectionId(value: string): value is SettingsSectionId {
     value === "gitBackup" ||
     value === "storage"
   );
+}
+
+function isSettingsPluginTab(value: unknown): value is SettingsPluginTabTarget {
+  return value === "plugins" || value === "mcps" || value === "skills" || value === "commands";
+}
+
+function isSettingsUsageTab(value: unknown): value is SettingsUsageTabTarget {
+  return value === "app" || value === "codingPlan";
 }
 
 export function isSettingsSectionEnabled(section: SettingsSectionId): boolean {
@@ -218,6 +245,74 @@ export function setPendingSettingsPluginIntent(
   });
 }
 
+function createIntentId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  intentSequence += 1;
+  return `${Date.now()}-${intentSequence}`;
+}
+
+function normalizeIntent(
+  section: SettingsSectionId,
+  options: {
+    pluginTab?: SettingsPluginTabTarget;
+    pluginOrigin?: SettingsPluginNavigationOrigin;
+    pluginScopeKey?: string;
+    modelProviderId?: string;
+    usageTab?: SettingsUsageTabTarget;
+  },
+): SettingsSectionIntentEventDetail {
+  const intent: SettingsSectionIntentEventDetail = { section, intentId: createIntentId() };
+  if (options.pluginTab && isSettingsPluginTab(options.pluginTab)) {
+    intent.pluginTab = options.pluginTab;
+  }
+  if (options.pluginOrigin === "plugin-store") {
+    intent.pluginOrigin = options.pluginOrigin;
+  }
+  const pluginScopeKey = options.pluginScopeKey?.trim();
+  if (pluginScopeKey) {
+    intent.pluginScopeKey = pluginScopeKey;
+  }
+  if (options.usageTab && isSettingsUsageTab(options.usageTab)) {
+    intent.usageTab = options.usageTab;
+  }
+  const modelProviderId = options.modelProviderId?.trim();
+  if (modelProviderId) {
+    intent.modelProviderId = modelProviderId;
+  }
+  return intent;
+}
+
+function removeLegacySettingsIntentKeys(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    for (const key of LEGACY_SETTINGS_INTENT_KEYS) {
+      window.sessionStorage.removeItem(key);
+    }
+  } catch {
+    // 忽略浏览器存储异常，不影响主流程。
+  }
+}
+
+function writeStoredIntent(intent: SettingsSectionIntentEventDetail): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    // 先移除旧值，避免 quota 等写入失败时继续读到上一次意图。
+    window.sessionStorage.removeItem(SETTINGS_SECTION_INTENT_KEY);
+    window.sessionStorage.setItem(
+      SETTINGS_SECTION_INTENT_KEY,
+      JSON.stringify({ version: 1, intent } satisfies StoredSettingsSectionIntent),
+    );
+  } catch {
+    // 忽略浏览器存储异常，不影响主流程。
+  }
+}
+
 export function setPendingSettingsSectionIntent(
   section: SettingsSectionId,
   options: {
@@ -232,93 +327,183 @@ export function setPendingSettingsSectionIntent(
     return;
   }
 
-  try {
-    window.sessionStorage.setItem(SETTINGS_SECTION_INTENT_KEY, section);
-    if (options.pluginTab) {
-      window.sessionStorage.setItem(SETTINGS_PLUGIN_TAB_INTENT_KEY, options.pluginTab);
-    } else {
-      window.sessionStorage.removeItem(SETTINGS_PLUGIN_TAB_INTENT_KEY);
-    }
-    if (options.pluginOrigin) {
-      window.sessionStorage.setItem(SETTINGS_PLUGIN_ORIGIN_INTENT_KEY, options.pluginOrigin);
-    } else {
-      window.sessionStorage.removeItem(SETTINGS_PLUGIN_ORIGIN_INTENT_KEY);
-    }
-    const normalizedPluginScopeKey = options.pluginScopeKey?.trim();
-    if (normalizedPluginScopeKey) {
-      window.sessionStorage.setItem(SETTINGS_PLUGIN_SCOPE_KEY_INTENT_KEY, normalizedPluginScopeKey);
-    } else {
-      window.sessionStorage.removeItem(SETTINGS_PLUGIN_SCOPE_KEY_INTENT_KEY);
-    }
-    if (options.usageTab) {
-      window.sessionStorage.setItem(SETTINGS_USAGE_TAB_INTENT_KEY, options.usageTab);
-    }
-    if (options.modelProviderId) {
-      window.sessionStorage.setItem(SETTINGS_MODEL_PROVIDER_ID_INTENT_KEY, options.modelProviderId);
-    } else {
-      window.sessionStorage.removeItem(SETTINGS_MODEL_PROVIDER_ID_INTENT_KEY);
-    }
-  } catch {
-    // 忽略浏览器存储异常，不影响主流程。
-  }
+  // 一个 JSON 值就是完整意图：未提供的可选字段不会继承上一次跳转。
+  const intent = normalizeIntent(section, options);
+  latestIntentId = intent.intentId;
+  consumptionSnapshot = undefined;
+  removeLegacySettingsIntentKeys();
+  writeStoredIntent(intent);
 
   // 设置页已经打开时不会重新挂载，单纯写 sessionStorage 没有订阅者会响应。
   // 同窗口补发自定义事件，让已打开的 SettingsPage 也能即时跳到 quickpick 指定分区。
   window.dispatchEvent(
     new CustomEvent<SettingsSectionIntentEventDetail>(SETTINGS_SECTION_INTENT_EVENT, {
-      detail: {
-        section,
-        pluginTab: options.pluginTab,
-        pluginOrigin: options.pluginOrigin,
-        pluginScopeKey: options.pluginScopeKey?.trim() || undefined,
-        usageTab: options.usageTab,
-        modelProviderId: options.modelProviderId,
-      },
+      detail: intent,
     }),
   );
 }
 
-function clearPendingSettingsSectionIntent(): void {
+function readLegacySettingsIntent(): SettingsSectionIntentEventDetail | undefined {
   if (typeof window === "undefined") {
-    return;
+    return undefined;
   }
-
   try {
-    window.sessionStorage.removeItem(SETTINGS_SECTION_INTENT_KEY);
-    window.sessionStorage.removeItem(SETTINGS_USAGE_TAB_INTENT_KEY);
-    window.sessionStorage.removeItem(SETTINGS_MODEL_PROVIDER_ID_INTENT_KEY);
-    window.sessionStorage.removeItem(SETTINGS_PLUGIN_TAB_INTENT_KEY);
-    window.sessionStorage.removeItem(SETTINGS_PLUGIN_ORIGIN_INTENT_KEY);
-    window.sessionStorage.removeItem(SETTINGS_PLUGIN_SCOPE_KEY_INTENT_KEY);
+    const raw = window.sessionStorage.getItem(SETTINGS_SECTION_INTENT_KEY);
+    const legacySection = raw === "skills" ? "skill" : raw;
+    const pluginTab = window.sessionStorage.getItem(SETTINGS_PLUGIN_TAB_INTENT_KEY);
+    const section =
+      legacySection && isSettingsSectionId(legacySection)
+        ? legacySection
+        : pluginTab && isSettingsPluginTab(pluginTab)
+          ? "plugin"
+          : undefined;
+    if (!section) {
+      return undefined;
+    }
+
+    const intent: SettingsSectionIntentEventDetail = {
+      section,
+      intentId: `legacy-${createIntentId()}`,
+    };
+    if (pluginTab && isSettingsPluginTab(pluginTab)) {
+      intent.pluginTab = pluginTab;
+    }
+    const pluginOrigin = window.sessionStorage.getItem(SETTINGS_PLUGIN_ORIGIN_INTENT_KEY);
+    if (pluginOrigin === "plugin-store") {
+      intent.pluginOrigin = pluginOrigin;
+    }
+    const pluginScopeKey = window.sessionStorage
+      .getItem(SETTINGS_PLUGIN_SCOPE_KEY_INTENT_KEY)
+      ?.trim();
+    if (pluginScopeKey) {
+      intent.pluginScopeKey = pluginScopeKey;
+    }
+    const usageTab = window.sessionStorage.getItem(SETTINGS_USAGE_TAB_INTENT_KEY);
+    if (isSettingsUsageTab(usageTab)) {
+      intent.usageTab = usageTab;
+    }
+    const modelProviderId = window.sessionStorage
+      .getItem(SETTINGS_MODEL_PROVIDER_ID_INTENT_KEY)
+      ?.trim();
+    if (modelProviderId) {
+      intent.modelProviderId = modelProviderId;
+    }
+    return intent;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseStoredIntent(value: unknown): SettingsSectionIntentEventDetail | undefined {
+  if (typeof value !== "object" || value === null) {
+    return undefined;
+  }
+  const candidate = value as Record<string, unknown>;
+  if (typeof candidate.section !== "string" || !isSettingsSectionId(candidate.section)) {
+    return undefined;
+  }
+  const intent: SettingsSectionIntentEventDetail = { section: candidate.section };
+  if (typeof candidate.intentId === "string" && candidate.intentId) {
+    intent.intentId = candidate.intentId;
+  }
+  if (isSettingsPluginTab(candidate.pluginTab)) {
+    intent.pluginTab = candidate.pluginTab;
+  }
+  if (candidate.pluginOrigin === "plugin-store") {
+    intent.pluginOrigin = candidate.pluginOrigin;
+  }
+  if (typeof candidate.pluginScopeKey === "string" && candidate.pluginScopeKey.trim()) {
+    intent.pluginScopeKey = candidate.pluginScopeKey.trim();
+  }
+  if (isSettingsUsageTab(candidate.usageTab)) {
+    intent.usageTab = candidate.usageTab;
+  }
+  if (typeof candidate.modelProviderId === "string" && candidate.modelProviderId.trim()) {
+    intent.modelProviderId = candidate.modelProviderId.trim();
+  }
+  return intent;
+}
+
+function readStoredSettingsIntent(): SettingsSectionIntentEventDetail | undefined {
+  if (typeof window === "undefined") {
+    return undefined;
+  }
+  try {
+    const raw = window.sessionStorage.getItem(SETTINGS_SECTION_INTENT_KEY);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as Partial<StoredSettingsSectionIntent> | null;
+        if (parsed?.version === 1) {
+          const intent = parseStoredIntent(parsed.intent);
+          if (intent) {
+            return intent;
+          }
+        }
+      } catch {
+        // 旧版本直接存 section 字符串，继续按迁移格式读取。
+      }
+    }
   } catch {
     // 忽略浏览器存储异常，不影响主流程。
   }
+  return readLegacySettingsIntent();
+}
+
+function clearIntentIfCurrent(intentId: string): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  const current = readStoredSettingsIntent();
+  if (current?.intentId && current.intentId !== intentId) {
+    return;
+  }
+  try {
+    window.sessionStorage.removeItem(SETTINGS_SECTION_INTENT_KEY);
+    removeLegacySettingsIntentKeys();
+  } catch {
+    // 忽略浏览器存储异常，不影响主流程。
+  }
+}
+
+function scheduleIntentConsumption(intent: SettingsSectionIntentEventDetail): void {
+  if (!intent.intentId) {
+    return;
+  }
+  if (consumptionSnapshot?.intentId !== intent.intentId) {
+    consumptionSnapshot = intent;
+  }
+  const intentId = intent.intentId;
+  queueMicrotask(() => {
+    if (consumptionSnapshot?.intentId === intentId) {
+      consumptionSnapshot = undefined;
+    }
+    // 只清当前这次意图；监听器同步写入的新意图由它自己的消费周期负责。
+    clearIntentIfCurrent(intentId);
+  });
+}
+
+function getIntentSnapshot(): SettingsSectionIntentEventDetail | undefined {
+  if (consumptionSnapshot) {
+    return consumptionSnapshot;
+  }
+  const intent = readStoredSettingsIntent();
+  if (!intent) {
+    return undefined;
+  }
+  if (intent.intentId) {
+    latestIntentId = intent.intentId;
+  }
+  scheduleIntentConsumption(intent);
+  return intent;
 }
 
 function consumePendingSettingsSection(
   fallbackSection: SettingsSectionId = "general",
 ): SettingsSectionId {
-  if (typeof window === "undefined") {
-    return fallbackSection;
+  const section = getIntentSnapshot()?.section;
+  if (section && isSettingsSectionId(section)) {
+    return resolveSettingsSection(section, fallbackSection);
   }
-
-  try {
-    const raw = window.sessionStorage.getItem(SETTINGS_SECTION_INTENT_KEY);
-    if (raw !== null) {
-      window.sessionStorage.removeItem(SETTINGS_SECTION_INTENT_KEY);
-    }
-
-    if (raw === "skills") {
-      // 旧 Skills 使用复数 id；迁移到当前独立 skill 分区。
-      return "skill";
-    }
-    if (raw && isSettingsSectionId(raw)) {
-      return resolveSettingsSection(raw, fallbackSection);
-    }
-  } catch {
-    // 忽略浏览器存储异常，不影响主流程。
-  }
-
   return fallbackSection;
 }
 
@@ -332,91 +517,63 @@ function setPendingPluginTab(tab: SettingsPluginTabTarget): void {
 }
 
 export function consumePendingSettingsPluginTab(): SettingsPluginTabTarget | undefined {
-  if (typeof window === "undefined") return undefined;
-  try {
-    const raw = window.sessionStorage.getItem(SETTINGS_PLUGIN_TAB_INTENT_KEY);
-    window.sessionStorage.removeItem(SETTINGS_PLUGIN_TAB_INTENT_KEY);
-    return raw === "plugins" || raw === "mcps" || raw === "skills" ? raw : undefined;
-  } catch {
-    return undefined;
-  }
+  const pluginTab = getIntentSnapshot()?.pluginTab;
+  return isSettingsPluginTab(pluginTab) ? pluginTab : undefined;
 }
 
 export function consumePendingSettingsPluginOrigin(): SettingsPluginNavigationOrigin | undefined {
-  if (typeof window === "undefined") return undefined;
-  try {
-    const raw = window.sessionStorage.getItem(SETTINGS_PLUGIN_ORIGIN_INTENT_KEY);
-    return raw === "plugin-store" ? raw : undefined;
-  } catch {
-    return undefined;
-  }
+  const pluginOrigin = getIntentSnapshot()?.pluginOrigin;
+  return pluginOrigin === "plugin-store" ? pluginOrigin : undefined;
 }
 
 export function consumePendingSettingsPluginScopeKey(): string | undefined {
-  if (typeof window === "undefined") return undefined;
-  try {
-    const raw = window.sessionStorage.getItem(SETTINGS_PLUGIN_SCOPE_KEY_INTENT_KEY);
-    return raw?.trim() || undefined;
-  } catch {
-    return undefined;
+  const pluginScopeKey = getIntentSnapshot()?.pluginScopeKey?.trim();
+  return pluginScopeKey || undefined;
+}
+
+function clearIntentField(field: "pluginOrigin" | "pluginScopeKey", legacyKey: string): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  const current = readStoredSettingsIntent();
+  if (!current) {
+    try {
+      window.sessionStorage.removeItem(legacyKey);
+    } catch {
+      // 忽略浏览器存储异常，不影响主流程。
+    }
+    return;
+  }
+  if (!current[field]) {
+    return;
+  }
+  const next = { ...current };
+  delete next[field];
+  removeLegacySettingsIntentKeys();
+  writeStoredIntent(next);
+  if (consumptionSnapshot?.intentId === current.intentId) {
+    consumptionSnapshot = next;
   }
 }
 
 export function clearPendingSettingsPluginScopeKey(): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.removeItem(SETTINGS_PLUGIN_SCOPE_KEY_INTENT_KEY);
-  } catch {
-    // 忽略浏览器存储异常，不影响主流程。
-  }
+  clearIntentField("pluginScopeKey", SETTINGS_PLUGIN_SCOPE_KEY_INTENT_KEY);
 }
 
 export function clearPendingSettingsPluginOrigin(): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.removeItem(SETTINGS_PLUGIN_ORIGIN_INTENT_KEY);
-  } catch {
-    // 忽略浏览器存储异常，不影响设置页打开。
-  }
+  clearIntentField("pluginOrigin", SETTINGS_PLUGIN_ORIGIN_INTENT_KEY);
 }
 
 export function consumePendingSettingsUsageTab(): SettingsUsageTabTarget | undefined {
-  if (typeof window === "undefined") {
-    return undefined;
-  }
-
-  try {
-    const raw = window.sessionStorage.getItem(SETTINGS_USAGE_TAB_INTENT_KEY);
-    if (raw !== null) {
-      window.sessionStorage.removeItem(SETTINGS_USAGE_TAB_INTENT_KEY);
-    }
-    return raw === "app" || raw === "codingPlan" ? raw : undefined;
-  } catch {
-    // 忽略浏览器存储异常，不影响主流程。
-    return undefined;
-  }
+  const usageTab = getIntentSnapshot()?.usageTab;
+  return isSettingsUsageTab(usageTab) ? usageTab : undefined;
 }
 
 export function consumePendingSettingsModelProviderTarget():
   | SettingsModelProviderTarget
   | undefined {
-  if (typeof window === "undefined") {
-    return undefined;
-  }
-
-  try {
-    const providerId = window.sessionStorage.getItem(SETTINGS_MODEL_PROVIDER_ID_INTENT_KEY);
-    window.sessionStorage.removeItem(SETTINGS_MODEL_PROVIDER_ID_INTENT_KEY);
-    if (!providerId?.trim()) {
-      return undefined;
-    }
-    return {
-      providerId: providerId.trim(),
-    };
-  } catch {
-    // 忽略浏览器存储异常，不影响主流程。
-    return undefined;
-  }
+  const providerId = getIntentSnapshot()?.modelProviderId?.trim();
+  return providerId ? { providerId } : undefined;
 }
 
 export function shouldFallbackSettingsUsageTabToApp({
@@ -449,13 +606,23 @@ export function addPendingSettingsSectionListener(
 
   const handleIntent = (event: Event) => {
     const detail = (event as CustomEvent<SettingsSectionIntentEventDetail>).detail;
-    if (detail?.section && isSettingsSectionId(detail.section)) {
-      // 设置页已打开时，事件已经承载了这次跳转意图。
-      // 这里同步清掉 sessionStorage，避免用户随后切到别的分区并退出后，
-      // 下次挂载又被陈旧 pending 意图覆盖“上次停留分区”。
-      clearPendingSettingsSectionIntent();
-      listener(detail.section, detail);
+    if (!detail?.section || !isSettingsSectionId(detail.section)) {
+      return;
     }
+    if (detail.intentId) {
+      const stored = readStoredSettingsIntent();
+      if (stored?.intentId && stored.intentId !== detail.intentId) {
+        return;
+      }
+      if (!stored?.intentId && latestIntentId && latestIntentId !== detail.intentId) {
+        return;
+      }
+      latestIntentId = detail.intentId;
+      // 事件 detail 已携带完整意图；读取与清存储都延迟到同一微任务周期，
+      // 避免前一个 listener 同步写入新意图后，后一个 listener 把旧事件清掉。
+      scheduleIntentConsumption(detail);
+    }
+    listener(detail.section, detail);
   };
 
   window.addEventListener(SETTINGS_SECTION_INTENT_EVENT, handleIntent);

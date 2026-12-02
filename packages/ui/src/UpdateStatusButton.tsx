@@ -1,5 +1,5 @@
 import type { IPlatformService, UpdateStatePayload } from "@lcode/shared";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { cn } from "@/components/lib/utils.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
@@ -7,7 +7,7 @@ import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { UpdateStatusDialogController } from "@/UpdateStatusDialogController.js";
 import { UpdateReleaseNotesTooltip } from "@/UpdateReleaseNotesTooltip.js";
 import { ArrowDownToLine, LoaderCircle } from "lucide-react";
-import { formatUpdateReleaseDate, getLocalizedUpdateReleaseNotes } from "@/updateReleaseNotes.js";
+import { useUpdateReleaseNotes } from "@/useUpdateReleaseNotes.js";
 import { resolveUpdateButtonResponsiveClasses } from "@/updateStatusButtonLayout.js";
 import { deriveUpdateStatusViewModel } from "@/updateStatusModel.js";
 
@@ -28,15 +28,6 @@ export function UpdateStatusButton({
 }) {
   const { intl, locale } = useLCodeIntl();
   const [dialogOpen, setDialogOpen] = useState(false);
-  const releaseNotesCacheRef = useRef(
-    new Map<
-      string,
-      {
-        releaseDateLabel: string | null;
-        releaseNotes: { title: string; markdown: string };
-      }
-    >(),
-  );
   const { expandWidthClass, hideIconClass, revealTextClass } = resolveUpdateButtonResponsiveClasses(
     { isMacDesktop, isWindowsDesktop },
   );
@@ -50,43 +41,15 @@ export function UpdateStatusButton({
     progressLabel,
     releaseNotesPayload: updateReleaseNotesPayload,
   } = updateStatusViewModel;
-  const localizedUpdateReleaseNotes = getLocalizedUpdateReleaseNotes(
-    updateReleaseNotesPayload,
-    locale,
-  );
-  const formattedReleaseDate = formatUpdateReleaseDate(
-    updateReleaseNotesPayload?.releaseDate,
-    locale,
-  );
-  const releaseNotesCacheKey = displayVersion ? `${locale}:${displayVersion}` : null;
-  useEffect(() => {
-    if (!releaseNotesCacheKey || !localizedUpdateReleaseNotes) {
-      return;
-    }
-
-    // 下载完成事件在部分平台只稳定带 version。入口 hover 继续缓存
-    // 刚发现更新时的说明，确保弹窗外移后主入口行为仍和原来一致。
-    releaseNotesCacheRef.current.set(releaseNotesCacheKey, {
-      releaseDateLabel: formattedReleaseDate,
-      releaseNotes: localizedUpdateReleaseNotes,
-    });
-    if (releaseNotesCacheRef.current.size > 8) {
-      const oldestCacheKey = releaseNotesCacheRef.current.keys().next().value;
-      if (oldestCacheKey) {
-        releaseNotesCacheRef.current.delete(oldestCacheKey);
-      }
-    }
-  }, [formattedReleaseDate, localizedUpdateReleaseNotes, releaseNotesCacheKey]);
-  const cachedReleaseNotes = releaseNotesCacheKey
-    ? releaseNotesCacheRef.current.get(releaseNotesCacheKey)
-    : undefined;
-  const restoredUpdateReleaseNotes =
-    localizedUpdateReleaseNotes ?? cachedReleaseNotes?.releaseNotes ?? null;
-  const restoredReleaseDate = formattedReleaseDate ?? cachedReleaseNotes?.releaseDateLabel ?? null;
   // 用户开始下载后，弹窗主任务已经从“了解版本内容”切换到“观察下载进度”。
   // 继续展示更新日志会挤占进度区域，也会让主按钮 hover 和弹窗在下载中重复露出日志。
-  const visibleUpdateReleaseNotes =
-    dialogPhase === "downloading" ? null : restoredUpdateReleaseNotes;
+  const { releaseNotes: visibleUpdateReleaseNotes, releaseDateLabel: restoredReleaseDate } =
+    useUpdateReleaseNotes({
+      releaseNotesPayload: updateReleaseNotesPayload,
+      displayVersion,
+      locale,
+      hidden: dialogPhase === "downloading",
+    });
   const handleOpenReleaseNotesExternalUrl = useCallback(
     (url: string) => platform.openExternal(url),
     [platform],

@@ -51,6 +51,34 @@ public final class UrlPolicyTest {
         assertFalse(UrlPolicy.isInApp(LOCAL, "https://example.com/docs"));
     }
 
+    @Test public void mirrorSessionKeepsSameHostSpaPathsWithoutALocalOrigin() {
+        assertEquals(UrlPolicy.Navigation.MIRROR,
+                UrlPolicy.localNavigation(null, "room.example.com", "https://room.example.com/settings?tab=models"));
+        assertEquals(UrlPolicy.Navigation.MIRROR,
+                UrlPolicy.localNavigation(LOCAL, "room.example.com", "https://ROOM.example.com/#/chat"));
+        assertTrue(UrlPolicy.isInApp(null, "room.example.com", "https://room.example.com/"));
+        assertEquals(UrlPolicy.Navigation.EXTERNAL_HTTPS,
+                UrlPolicy.localNavigation(LOCAL, "room.example.com", "https://other.example.com/settings"));
+        assertEquals(UrlPolicy.Navigation.EXTERNAL_HTTPS,
+                UrlPolicy.localNavigation(LOCAL, "room.example.com", "https://room.example.com:444/settings"));
+        assertEquals(UrlPolicy.Navigation.BLOCK,
+                UrlPolicy.localNavigation(LOCAL, "room.example.com", "https://user@room.example.com/settings"));
+        assertEquals(UrlPolicy.Navigation.BLOCK,
+                UrlPolicy.localNavigation(LOCAL, "room.example.com", "http://room.example.com/settings"));
+        assertTrue(UrlPolicy.isTrustedFileChooserSource(
+                null, "room.example.com", "https://room.example.com/settings"));
+        assertTrue(UrlPolicy.isTrustedFileChooserSource(
+                LOCAL, null, "http://127.0.0.1:41234/"));
+        assertFalse(UrlPolicy.isTrustedFileChooserSource(
+                null, "room.example.com", "https://other.example.com/settings"));
+        assertFalse(UrlPolicy.isTrustedFileChooserSource(
+                null, "room.example.com", "https://room.example.com:8443/settings"));
+        assertFalse(UrlPolicy.isTrustedFileChooserSource(
+                null, "room.example.com", "https://user@room.example.com/settings"));
+        assertFalse(UrlPolicy.isTrustedFileChooserSource(
+                null, null, "https://room.example.com/p/abc"));
+    }
+
     @Test public void rebaseLocalPageKeepsPathAndQueryAfterPortChange() {
         UrlPolicy.LocalOrigin next = new UrlPolicy.LocalOrigin(41235);
         assertEquals("http://127.0.0.1:41235/?task=sess_1",

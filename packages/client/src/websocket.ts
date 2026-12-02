@@ -11,7 +11,10 @@ import { RemoteServiceAccess } from "./remoteServiceAccess.js";
 
 export type RemoteWebServiceAccess = IServiceAccessor &
   Pick<ChannelClient, "dispose"> & {
-    replaceSocket?: (ws: WebSocket, onClose?: (event: WebSocketConnectionCloseEvent) => void) => void;
+    replaceSocket?: (
+      ws: WebSocket,
+      onClose?: (event: WebSocketConnectionCloseEvent) => void,
+    ) => void;
     adoptConnectionFrom?: (other: RemoteWebServiceAccess) => void;
   };
 
@@ -30,13 +33,14 @@ interface InternalConnectionHandle {
   client: ChannelClient;
   protocol: IMessagePassingProtocol;
   socket: ISocket | null;
-  disposeTransport: () => void;
-  adoptInto: (target: ChannelClient, replaceTarget: (next: {
-    protocol: IMessagePassingProtocol;
-    socket: ISocket | null;
-    alreadyInitialized: boolean;
-    disposeTransport: () => void;
-  }) => void) => void;
+  adoptInto: (
+    target: ChannelClient,
+    replaceTarget: (next: {
+      protocol: IMessagePassingProtocol;
+      socket: ISocket | null;
+      alreadyInitialized: boolean;
+    }) => void,
+  ) => void;
 }
 
 const CONNECTION_HANDLES = new WeakMap<RemoteWebServiceAccess, InternalConnectionHandle>();
@@ -153,7 +157,6 @@ function connectViaProtocolWithSocket(
     protocol: IMessagePassingProtocol;
     socket: ISocket | null;
     alreadyInitialized: boolean;
-    disposeTransport: () => void;
   }) => {
     disposeActiveTransport();
     activeProtocol = next.protocol;
@@ -170,7 +173,10 @@ function connectViaProtocolWithSocket(
       // ChannelClient 只解除 RPC 监听；WebSocket 必须一起关闭，否则重连会留下幽灵连接。
       disposeActiveTransport();
     },
-    replaceSocket: (nextWs: WebSocket, onClose?: (event: WebSocketConnectionCloseEvent) => void) => {
+    replaceSocket: (
+      nextWs: WebSocket,
+      onClose?: (event: WebSocketConnectionCloseEvent) => void,
+    ) => {
       if (onClose) {
         bindWebSocketListeners(nextWs, onClose);
       }
@@ -180,10 +186,6 @@ function connectViaProtocolWithSocket(
         protocol: nextProtocol,
         socket: nextSocket,
         alreadyInitialized: false,
-        disposeTransport: () => {
-          nextProtocol.dispose();
-          nextSocket.dispose();
-        },
       });
     },
     adoptConnectionFrom: (other: RemoteWebServiceAccess) => {
@@ -199,7 +201,6 @@ function connectViaProtocolWithSocket(
     client,
     protocol: activeProtocol,
     socket: activeSocket,
-    disposeTransport: disposeActiveTransport,
     adoptInto: (_target, replaceTarget) => {
       const alreadyInitialized = client.initialized;
       client.detachProtocolListener();
@@ -211,10 +212,6 @@ function connectViaProtocolWithSocket(
         protocol: handedProtocol,
         socket: handedSocket,
         alreadyInitialized,
-        disposeTransport: () => {
-          (handedProtocol as IMessagePassingProtocol & { dispose?: () => void }).dispose?.();
-          handedSocket?.dispose();
-        },
       });
     },
   };

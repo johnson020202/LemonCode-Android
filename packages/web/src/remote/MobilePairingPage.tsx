@@ -384,9 +384,13 @@ export function MobilePairingPage({
 
 function PairingShell({ children }: { children: ReactNode }) {
   return (
-    <div className="h-dvh min-h-dvh w-screen bg-background text-foreground">
-      <div className="mx-auto flex h-full w-full max-w-lg items-center px-4">
-        <section className="w-full rounded-xl border border-card-border bg-card p-5">
+    // body 由全局样式锁定；低高度或长错误时由页面外壳滚动，不能用 h-full 把底部按钮裁掉。
+    <div
+      data-testid="mobile-pairing-shell"
+      className="h-dvh w-screen overflow-y-auto bg-background text-foreground"
+    >
+      <div className="mx-auto flex min-h-full w-full max-w-lg items-center px-4 py-4">
+        <section className="w-full min-w-0 rounded-xl border border-card-border bg-card p-5">
           {children}
         </section>
       </div>

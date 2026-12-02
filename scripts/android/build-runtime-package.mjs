@@ -8,7 +8,7 @@ import { join, relative, resolve } from "node:path";
 const repoRoot = resolve(import.meta.dirname, "../..");
 
 // 命令白名单：上游终端/Agent/工具链需要的可执行入口。
-const BINARIES = [
+export const BINARIES = [
   "node",
   "bash",
   "sh",
@@ -73,6 +73,29 @@ const EXTRA_DIRS = ["etc"];
 // 保留整目录会让产物多出数百 MB 重复数据。
 const LIBEXEC_FILES = ["libexec/rmt"];
 
+async function assertRequiredInputs(source) {
+  const required = [
+    ...BINARIES.map((name) => `bin/${name}`),
+    ...LIB_DIRS,
+    ...EXTRA_DIRS,
+    ...LIBEXEC_FILES,
+    // AndroidRuntime 显式使用该 CA 包；只有 etc 目录但缺证书仍不可运行。
+    "etc/tls/cert.pem",
+  ];
+  const missing = [];
+  for (const path of required) {
+    try {
+      await stat(join(source, path));
+    } catch (error) {
+      if (error.code === "ENOENT" || error.code === "ENOTDIR") missing.push(path);
+      else throw error;
+    }
+  }
+  if (missing.length > 0) {
+    throw new Error(`Missing required Android runtime inputs: ${missing.join(", ")}`);
+  }
+}
+
 async function listFiles(root, base = root) {
   const entries = [];
   for (const entry of await readdir(root, { withFileTypes: true })) {
@@ -87,28 +110,20 @@ export async function buildAndroidRuntime({ root = repoRoot } = {}) {
   const source = resolve(root, ".android-tools/termux-usr");
   const target = resolve(root, ".android-tools/android-runtime");
   const usr = join(target, "usr");
+  await assertRequiredInputs(source);
   await rm(target, { recursive: true, force: true });
   await mkdir(join(usr, "bin"), { recursive: true });
-  let missing = [];
   for (const name of BINARIES) {
-    try {
-      await cp(join(source, "bin", name), join(usr, "bin", name), { dereference: true });
-    } catch {
-      missing.push(name);
-    }
+    await cp(join(source, "bin", name), join(usr, "bin", name), { dereference: true });
   }
   for (const dir of LIB_DIRS) {
-    await cp(join(source, dir), join(usr, dir), { recursive: true, dereference: true }).catch(
-      () => {},
-    );
+    await cp(join(source, dir), join(usr, dir), { recursive: true, dereference: true });
   }
   for (const dir of EXTRA_DIRS) {
-    await cp(join(source, dir), join(usr, dir), { recursive: true, dereference: true }).catch(
-      () => {},
-    );
+    await cp(join(source, dir), join(usr, dir), { recursive: true, dereference: true });
   }
   for (const file of LIBEXEC_FILES) {
-    await cp(join(source, file), join(usr, file), { dereference: true }).catch(() => {});
+    await cp(join(source, file), join(usr, file), { dereference: true });
   }
   // 运行时只允许执行随包文件；PATH 在启动时由原生层固定为该目录。
   const manifest = [];
@@ -118,17 +133,17 @@ export async function buildAndroidRuntime({ root = repoRoot } = {}) {
   }
   const digest = createHash("sha256");
   for (const entry of manifest) digest.update(`${entry.path}\n`);
-  const versionSource = await readFile(join(source, "bin/node")).catch(() => undefined);
+  const versionSource = await readFile(join(source, "bin/node"));
   const runtime = {
     schemaVersion: 1,
     runtimePlatform: "android-arm64",
     nodeVersion: "24.18.0",
-    binaries: BINARIES.filter((name) => !missing.includes(name)),
-    missingBinaries: missing,
+    binaries: BINARIES,
+    missingBinaries: [],
     files: manifest.length,
     bytes: manifest.reduce((sum, entry) => sum + entry.bytes, 0),
     manifestSha256: digest.digest("hex"),
-    nodeBytes: versionSource?.length ?? 0,
+    nodeBytes: versionSource.length,
   };
   await writeFile(join(target, "runtime.json"), JSON.stringify(runtime, null, 2) + "\n");
   return runtime;

@@ -381,12 +381,20 @@ export function RemotePairingPanel({
 
       {phase.state === "error" ? (
         <div className="flex flex-col items-start gap-2">
+          {!canStart ? (
+            <p className="text-ui-base text-foreground-subtle">{noMirrorTargetHint}</p>
+          ) : null}
           {pairing?.error ? (
             <p className="text-ui-base text-destructive">
               {describeRemotePairingError(pairing.error, intl)}
             </p>
           ) : null}
-          <Button type="button" size="lg" disabled={busy} onClick={() => void onStart()}>
+          <Button
+            type="button"
+            size="lg"
+            disabled={busy || !canStart}
+            onClick={() => void onStart()}
+          >
             {startingPairing ? (
               <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
             ) : null}

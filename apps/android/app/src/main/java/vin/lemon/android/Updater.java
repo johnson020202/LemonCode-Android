@@ -267,32 +267,38 @@ final class Updater {
         }
     }
 
+    enum InstallResult { STARTED, PERMISSION_REQUIRED, FAILED }
+
     /**
      * 交给系统安装器。Android 8+ 需要 REQUEST_INSTALL_PACKAGES 且用户可能要先授权；
-     * 未授权时引导到系统设置，而不是静默失败。
+     * 只有用户选择「去设置」并成功拉起系统授权页时才调用 {@code onPermissionSettingsOpened}，
+     * 供调用方记录待恢复安装状态，取消弹窗不触发自动恢复。
      */
-    static void install(Activity activity, File apk) {
-        if (!apk.isFile() || apk.length() == 0) {
+    static InstallResult install(Activity activity, File apk, Runnable onPermissionSettingsOpened) {
+        if (apk == null || !apk.isFile() || apk.length() == 0) {
             toast(activity, "更新包不存在，请重新下载");
-            return;
+            return InstallResult.FAILED;
         }
         if (android.os.Build.VERSION.SDK_INT >= 26
                 && !activity.getPackageManager().canRequestPackageInstalls()) {
             new AlertDialog.Builder(activity)
-                    .setTitle("需要安装权限")
-                    .setMessage("系统需要你允许本应用安装更新。请在接下来的设置页中开启「安装未知应用」，然后重新点击安装。")
-                    .setNegativeButton("取消", null)
-                    .setPositiveButton("去设置", (dialog, which) -> {
+                    .setTitle(R.string.update_install_permission_title)
+                    .setMessage(R.string.update_install_permission_message)
+                    .setNegativeButton(R.string.cancel, null)
+                    .setPositiveButton(R.string.update_install_permission_settings, (dialog, which) -> {
                         try {
                             activity.startActivity(new Intent(
                                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                                     Uri.parse("package:" + activity.getPackageName())));
+                            if (onPermissionSettingsOpened != null) {
+                                onPermissionSettingsOpened.run();
+                            }
                         } catch (Exception exception) {
                             toast(activity, "无法打开安装权限设置");
                         }
                     })
                     .show();
-            return;
+            return InstallResult.PERMISSION_REQUIRED;
         }
         // Android 7+ 用 file:// 启动安装器会被拒绝，必须经 FileProvider 以 content:// 授权单文件读取。
         Uri uri;
@@ -301,7 +307,7 @@ final class Updater {
                     activity, activity.getPackageName() + ".fileprovider", apk);
         } catch (Exception exception) {
             toast(activity, "无法共享更新包：" + message(exception));
-            return;
+            return InstallResult.FAILED;
         }
         Intent intent = new Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, "application/vnd.android.package-archive")
@@ -309,8 +315,10 @@ final class Updater {
         try {
             activity.startActivity(intent);
             toast(activity, "请在系统安装界面确认更新");
+            return InstallResult.STARTED;
         } catch (Exception exception) {
             toast(activity, "无法启动系统安装器：" + message(exception));
+            return InstallResult.FAILED;
         }
     }
 

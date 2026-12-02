@@ -1,4 +1,11 @@
-import type { HTMLAttributes, ReactNode } from "react";
+import {
+  useState,
+  type HTMLAttributes,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import { XIcon } from "lucide-react";
 import {
   AttachmentHoverCard,
@@ -33,14 +40,50 @@ export function ContextAttachmentPill({
   removeLabel,
   triggerProps,
 }: ContextAttachmentPillProps) {
+  const [open, setOpen] = useState(false);
+  // HoverCardTrigger 的默认元素类型是 anchor；asChild 后实际渲染 div，这里只在边界做类型适配。
+  const { onClick, onKeyDown, onPointerDown, ...restTriggerProps } = (triggerProps ??
+    {}) as HTMLAttributes<HTMLAnchorElement>;
+
+  const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    onClick?.(event);
+    if (!event.defaultPrevented) {
+      setOpen(true);
+    }
+  };
+  const handleKeyDown = (event: KeyboardEvent<HTMLAnchorElement>) => {
+    onKeyDown?.(event);
+    if (event.defaultPrevented || event.repeat || event.target !== event.currentTarget) {
+      return;
+    }
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      setOpen(true);
+    }
+  };
+  const handlePointerDown = (event: PointerEvent<HTMLAnchorElement>) => {
+    onPointerDown?.(event);
+    if (!event.defaultPrevented && event.pointerType !== "mouse") {
+      // HoverCard 会忽略 touch pointer enter/leave，且阻止 touchstart 的默认 click；
+      // pointerdown 保证触屏轻点可打开，click 再覆盖键盘辅助技术和鼠标操作。
+      setOpen(true);
+    }
+  };
+
   return (
-    <AttachmentHoverCard>
-      <AttachmentHoverCardTrigger asChild>
+    <AttachmentHoverCard open={open} onOpenChange={setOpen}>
+      <AttachmentHoverCardTrigger
+        asChild
+        {...restTriggerProps}
+        onClick={handleClick}
+        onKeyDown={handleKeyDown}
+        onPointerDown={handlePointerDown}
+      >
         <div
-          {...triggerProps}
           aria-label={label}
+          aria-expanded={open}
           className={cn(
-            "group flex h-8 max-w-full cursor-pointer select-none items-center gap-1.5 rounded-full border-0 bg-surface py-1.5 text-ui-base font-medium text-foreground transition-all hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
+            "group flex h-8 max-w-full touch-manipulation cursor-pointer select-none items-center gap-1.5 rounded-full border-0 bg-surface py-1.5 text-ui-base font-medium text-foreground transition-all hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
             // 输入框与对话流共用该外壳，但只有输入框存在关闭按钮。
             // 无条件压缩右 padding 会让对话流 pill 视觉上偏右，因此按删除入口分流间距。
             onRemoveAll ? "pl-3 pr-1.5" : "px-3",
@@ -60,6 +103,7 @@ export function ContextAttachmentPill({
               className="size-5 shrink-0 rounded-full text-foreground-subtle opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100"
               aria-label={removeLabel}
               title={removeLabel}
+              onPointerDown={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.stopPropagation();
                 onRemoveAll();
@@ -73,9 +117,11 @@ export function ContextAttachmentPill({
       <AttachmentHoverCardContent
         align={contentAlign}
         side="top"
-        className="w-80 rounded-xl border border-border bg-tooltip p-1 text-tooltip-foreground shadow-md ring-0"
+        className="w-80 max-w-[calc(100vw-1rem)] rounded-xl border border-border bg-tooltip p-1 text-tooltip-foreground shadow-md ring-0"
       >
-        <div className="max-h-64 overflow-y-auto">{children}</div>
+        <div className="max-h-[min(16rem,calc(100dvh-1rem))] min-w-0 overflow-y-auto overscroll-contain break-words [overflow-wrap:anywhere]">
+          {children}
+        </div>
       </AttachmentHoverCardContent>
     </AttachmentHoverCard>
   );

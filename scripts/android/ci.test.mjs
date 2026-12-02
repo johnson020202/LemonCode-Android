@@ -46,6 +46,10 @@ test("release workflow signs with repository secrets and never falls back to a d
     workflow.includes("build-tools/*/apksigner"),
     "apksigner must resolve from SDK build-tools",
   );
+  assert.ok(workflow.includes('node scripts/android/verify-apk.mjs "$apk"'));
+  assert.ok(workflow.includes('dump badging "$apk"'));
+  assert.match(workflow, /\[ "\$actual_name" != "\$EXPECTED_VERSION_NAME" \]/u);
+  assert.match(workflow, /\[ "\$actual_code" != "\$EXPECTED_VERSION_CODE" \]/u);
   assert.doesNotMatch(workflow, /keytool -genkeypair/u);
 });
 
@@ -55,8 +59,8 @@ test("standalone WebView keeps security boundaries", async () => {
     "utf8",
   );
   // 只访问本机运行时 origin；无通用原生 JS 桥、无 TLS 忽略、不授予网页媒体权限。
-  assert.match(activity, /UrlPolicy\.localNavigation\(activeOrigin, url\)/u);
-  assert.ok(activity.includes("UrlPolicy.isInApp(origin, target)"));
+  assert.match(activity, /UrlPolicy\.localNavigation\(activeOrigin, mirrorSessionHost, url\)/u);
+  assert.ok(activity.includes("UrlPolicy.localNavigation(origin, mirrorSessionHost, target)"));
   assert.ok(activity.includes("origin.allows(request.getUrl().toString())"));
   // 欢迎页仅允许受限命令消息，不允许任意网页或配对密钥进入原生层。
   assert.ok(activity.includes("WebViewFeature.WEB_MESSAGE_LISTENER"));
@@ -167,33 +171,66 @@ test("mirror cold start, recovery and power policy keep their ownership boundari
   assert.ok(activity.includes("registerNetworkRecovery()"));
   assert.ok(activity.includes("NetworkCapabilities.NET_CAPABILITY_VALIDATED"));
   assert.ok(activity.includes("injectMirrorLivenessFallback"));
-  assert.match(activity, /if \(mirrorSessionHost == null \|\| view == null\) \{\s+\/\/[^\n]+\s+networkAvailable = true;\s+return;\s+\}/u);
+  assert.match(
+    activity,
+    /if \(mirrorSessionHost == null \|\| view == null\) \{\s+\/\/[^\n]+\s+return;\s+\}/u,
+  );
   assert.ok(activity.includes("if (hasWindowFocus()) MirrorKeepAliveService.stop(this);"));
-  const launch = activity.slice(activity.indexOf("private void launchRuntime(String initialUrl)"), activity.indexOf("private void startRuntime()"));
-  const recovery = activity.slice(activity.indexOf("private void recoverMirrorAfterNetworkChange()"), activity.indexOf("private void injectMirrorLivenessFallback("));
-  assert.doesNotMatch(launch, /MirrorKeepAliveService\.start\(/u, "foreground page creation must not schedule a foreground service");
-  assert.doesNotMatch(recovery, /MirrorKeepAliveService\.start\(/u, "network callbacks must never start a foreground service");
-  const pause = activity.slice(activity.indexOf("protected void onPause()"), activity.indexOf("protected void onStop()"));
+  const launchStart = activity.indexOf("private void launchRuntime(String initialUrl)");
+  const launchEnd = activity.indexOf(
+    "private static WebResourceResponse errorResponse(",
+    launchStart,
+  );
+  assert.ok(launchStart >= 0 && launchEnd > launchStart, "launchRuntime slice must be non-empty");
+  const launch = activity.slice(launchStart, launchEnd);
+  const recoveryStart = activity.indexOf("private void recoverMirrorAfterNetworkChange()");
+  const recoveryEnd = activity.indexOf("private void injectMirrorLivenessFallback(", recoveryStart);
+  assert.ok(recoveryStart >= 0 && recoveryEnd > recoveryStart, "recovery slice must be non-empty");
+  const recovery = activity.slice(recoveryStart, recoveryEnd);
+  assert.doesNotMatch(
+    launch,
+    /MirrorKeepAliveService\.start\(/u,
+    "foreground page creation must not schedule a foreground service",
+  );
+  assert.doesNotMatch(
+    recovery,
+    /MirrorKeepAliveService\.start\(/u,
+    "network callbacks must never start a foreground service",
+  );
+  const pauseStart = activity.indexOf("protected void onPause()");
+  const pauseEnd = activity.indexOf("protected void onResume()", pauseStart);
+  assert.ok(pauseStart >= 0 && pauseEnd > pauseStart, "onPause slice must be non-empty");
+  const pause = activity.slice(pauseStart, pauseEnd);
   assert.match(pause, /!isFinishing\(\) && webView != null && mirrorSessionHost != null/u);
   assert.ok(pause.includes("MirrorKeepAliveService.start(this)"));
-  const stop = activity.slice(activity.indexOf("protected void onStop()"), activity.indexOf("protected void onResume()"));
-  assert.ok(stop.includes("!hasWindowFocus()"));
-  assert.ok(stop.includes("MirrorKeepAliveService.start(this)"));
-  assert.match(activity, /protected void onResume\(\) \{\s+super\.onResume\(\);\s+\/\/[^\n]+\s+MirrorKeepAliveService\.stop\(this\);/u);
+  assert.doesNotMatch(activity, /protected void onStop\(\)/u);
+  assert.match(
+    activity,
+    /protected void onResume\(\) \{\s+super\.onResume\(\);\s+\/\/[^\n]+\s+MirrorKeepAliveService\.stop\(this\);\s+resumePendingInstall\(\);/u,
+  );
   assert.ok(activity.includes("if (source != webView || !request.isForMainFrame()) return;"));
   assert.match(activity, /scanButton\.setEnabled\(true\);\s+startRuntime\(\);/u);
   assert.match(activity, /private void startScan\(\) \{\s+\/\/[^\n]+\s+startActivityForResult/u);
   assert.doesNotMatch(activity, /(?<![\w*.\s])webView\.onPause\(\)/u);
+  assert.ok(activity.includes("AndroidRuntime.prepareAndStartServer(this)"));
+  assert.ok(activity.includes("NOTIFICATION_PERMISSION_REQUESTED"));
   const keepAlive = await readFile(
     resolve(root, "apps/android/app/src/main/java/vin/lemon/android/MirrorKeepAliveService.java"),
     "utf8",
   );
   assert.match(keepAlive, /TICK_INTERVAL_MS = 30_000L/u);
-  assert.match(keepAlive, /static void start\(Context context\) \{\s+(?:\/\/[^\n]+\s+)+context\.startService\(new Intent\(context, MirrorKeepAliveService\.class\)\);\s+\}/u);
-  assert.doesNotMatch(keepAlive, /startForegroundService\(/u, "visible background-boundary handoff must not schedule a foreground-service timeout");
+  assert.match(
+    keepAlive,
+    /static void start\(Context context\) \{\s+(?:\/\/[^\n]+\s+)+try \{\s+context\.startService\(new Intent\(context, MirrorKeepAliveService\.class\)\);/u,
+  );
+  assert.doesNotMatch(
+    keepAlive,
+    /startForegroundService\(/u,
+    "visible background-boundary handoff must not schedule a foreground-service timeout",
+  );
   assert.match(keepAlive, /WAKELOCK_LEASE_MS = 10_000L/u);
   assert.ok(keepAlive.includes("power.isDeviceIdleMode()"));
-  assert.match(keepAlive, /static void pause\(Context context\) \{\s+\/\/[^\n]+\s+context\.stopService/u);
+  assert.doesNotMatch(keepAlive, /static void pause\(/u);
   assert.doesNotMatch(keepAlive, /4L \* 60L \* 60L/u);
   assert.doesNotMatch(keepAlive, /resumeTimers\(\)/u);
 });
@@ -204,10 +241,11 @@ test("coexist build isolates package id, loopback port, test provider, and relea
   assert.ok(gradle.includes("PREFERRED_SERVER_PORT"));
   assert.ok(gradle.includes("UPDATE_ASSET_SUFFIX"));
   assert.ok(gradle.includes("OAUTH_SCHEME"));
-  assert.match(gradle, /ANDROID_VERSION_NAME'\)\.getOrElse\('5\.4\.6\.1'\)/u);
+  assert.match(gradle, /ANDROID_VERSION_NAME'\)\.getOrElse\('5\.4\.7'\)/u);
+  assert.match(gradle, /ANDROID_VERSION_CODE'\)\.getOrElse\('5040700'\)/u);
   const buildWeb = await readFile(resolve(root, "scripts/android/build-web.mjs"), "utf8");
-  assert.ok(buildWeb.includes('process.env.ANDROID_VERSION_NAME || "5.4.6.1"'));
-  assert.ok(buildWeb.includes('process.env.ANDROID_VERSION_CODE || "50408"'));
+  assert.ok(buildWeb.includes('process.env.ANDROID_VERSION_NAME || "5.4.7"'));
+  assert.ok(buildWeb.includes('process.env.ANDROID_VERSION_CODE || "5040700"'));
 
   const testManifest = await readFile(
     resolve(root, "apps/android/app/src/androidTest/AndroidManifest.xml"),

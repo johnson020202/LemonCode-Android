@@ -48,3 +48,77 @@ export function formatUpdateReleaseDate(
     timeZone: "UTC",
   }).format(date);
 }
+
+export type UpdateReleaseNotesCacheEntry = {
+  releaseDateLabel: string | null;
+  releaseNotes: LocalizedUpdateReleaseNotes;
+};
+
+export type UpdateReleaseNotesCache = {
+  get: (key: string) => UpdateReleaseNotesCacheEntry | undefined;
+  set: (key: string, entry: UpdateReleaseNotesCacheEntry) => void;
+  clear: () => void;
+};
+
+export function createUpdateReleaseNotesCache(maxEntries = 8): UpdateReleaseNotesCache {
+  const entries = new Map<string, UpdateReleaseNotesCacheEntry>();
+
+  return {
+    get(key) {
+      return entries.get(key);
+    },
+    set(key, entry) {
+      entries.set(key, entry);
+      if (entries.size <= maxEntries) {
+        return;
+      }
+      const oldestCacheKey = entries.keys().next().value;
+      if (oldestCacheKey !== undefined) {
+        entries.delete(oldestCacheKey);
+      }
+    },
+    clear() {
+      entries.clear();
+    },
+  };
+}
+
+// 更新入口与独立更新窗口共用同一份缓存；窗口只拿到 version 时也能恢复说明。
+export const updateReleaseNotesCache = createUpdateReleaseNotesCache();
+
+export type UpdateReleaseNotesResolution = {
+  cacheKey: string | null;
+  localizedUpdateReleaseNotes: LocalizedUpdateReleaseNotes | null;
+  formattedReleaseDate: string | null;
+  releaseNotes: LocalizedUpdateReleaseNotes | null;
+  releaseDateLabel: string | null;
+};
+
+export function resolveUpdateReleaseNotes({
+  releaseNotesPayload,
+  displayVersion,
+  locale,
+  hidden = false,
+  cache = updateReleaseNotesCache,
+}: {
+  releaseNotesPayload: PostUpdateReleaseNotesPayload | undefined;
+  displayVersion: string | null;
+  locale: Locale;
+  hidden?: boolean;
+  cache?: UpdateReleaseNotesCache;
+}): UpdateReleaseNotesResolution {
+  const localizedUpdateReleaseNotes = getLocalizedUpdateReleaseNotes(releaseNotesPayload, locale);
+  const formattedReleaseDate = formatUpdateReleaseDate(releaseNotesPayload?.releaseDate, locale);
+  const cacheKey = displayVersion ? `${locale}:${displayVersion}` : null;
+  const cachedReleaseNotes = cacheKey ? cache.get(cacheKey) : undefined;
+
+  return {
+    cacheKey,
+    localizedUpdateReleaseNotes,
+    formattedReleaseDate,
+    releaseNotes: hidden
+      ? null
+      : (localizedUpdateReleaseNotes ?? cachedReleaseNotes?.releaseNotes ?? null),
+    releaseDateLabel: formattedReleaseDate ?? cachedReleaseNotes?.releaseDateLabel ?? null,
+  };
+}

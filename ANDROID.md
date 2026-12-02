@@ -43,7 +43,7 @@ node scripts/android/build-standalone.mjs
 
 ## 自动更新构建
 
-- `.github/workflows/android-upstream-sync.yml`：每 30 分钟检查上游 [lemon-casino/LemonCode](https://github.com/lemon-casino/LemonCode) main，普通合并保留 Android 适配；冲突即失败、不推送。
+- `.github/workflows/android-upstream-sync.yml`：每 6 小时检查上游 [lemon-casino/LemonCode](https://github.com/lemon-casino/LemonCode) main，普通合并保留 Android 适配；冲突即失败、不推送。
 - `.github/workflows/android-build.yml`：每次 push 校验并构建 debug 包。
 - `.github/workflows/android-release.yml`：打 `android-v*` tag 或手动触发，用仓库 Secrets 中的固定密钥签名并创建 Release。
 

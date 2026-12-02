@@ -204,6 +204,34 @@ test("组装不出镜像 target 时禁用开启等待并提示，错误码按本
   assert.match(unknown, /配对出错：SOME_FUTURE_CODE/);
 });
 
+test("错误态无 mirror target 时展示原因并禁用重试，有 target 时才可重试", () => {
+  const noTarget = renderPairingPanel({
+    canStart: false,
+    pairing: { state: "error", error: "MIRROR_TARGET_MISSING" },
+  });
+  const disabledRetry = noTarget.match(/<button[^>]*>[\s\S]*?重新开始<\/button>/)?.[0];
+  assert.ok(disabledRetry);
+  assert.match(disabledRetry, /disabled=""/);
+  assert.match(noTarget, /镜像目标缺失提示/);
+  assert.match(noTarget, /未找到可镜像的桌面会话/);
+
+  const retryable = renderPairingPanel({
+    pairing: { state: "error", error: "REMOTE_SESSION_OFFLINE" },
+  });
+  const enabledRetry = retryable.match(/<button[^>]*>[\s\S]*?重新开始<\/button>/)?.[0];
+  assert.ok(enabledRetry);
+  assert.doesNotMatch(enabledRetry, /disabled=""/);
+  assert.doesNotMatch(retryable, /镜像目标缺失提示/);
+
+  const busy = renderPairingPanel({
+    startingPairing: true,
+    pairing: { state: "error", error: "REMOTE_SESSION_OFFLINE" },
+  });
+  const busyRetry = busy.match(/<button[^>]*>[\s\S]*?重新开始<\/button>/)?.[0];
+  assert.ok(busyRetry);
+  assert.match(busyRetry, /disabled=""/);
+});
+
 test("buildRemotePairingMirrorTarget:远程三元组产出 remote target,本地工作区产出 local target", () => {
   assert.equal(buildRemotePairingMirrorTarget({}), null);
   assert.equal(buildRemotePairingMirrorTarget({ remoteSessionId: "s", workspacePath: "  " }), null);
