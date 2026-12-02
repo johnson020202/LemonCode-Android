@@ -33,11 +33,11 @@ when a wrong claim costs little or a command has already decided it.
 
 ## 1. Is this the right tool, and how big should it be?
 
-| The request | The tool |
-| --- | --- |
-| One thing delegated to one agent | `Agent` |
-| A few independent lookups, nobody reading anybody's answer | `Agent`, in parallel |
-| Anything else the user did not name a workflow for — however many steps or subagents it needs | `Agent`, or do it yourself |
+| The request                                                                                               | The tool                                                                               |
+| --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| One thing delegated to one agent                                                                          | `Agent`                                                                                |
+| A few independent lookups, nobody reading anybody's answer                                                | `Agent`, in parallel                                                                   |
+| Anything else the user did not name a workflow for — however many steps or subagents it needs             | `Agent`, or do it yourself                                                             |
 | The user said "use a workflow" / "使用 workflow" / "用工作流" — any phrasing naming workflow as the means | `CreateWorkflow`, mandatory, even if `Agent` would have done or one reply could answer |
 
 **Only an explicit request starts a workflow.** The request is the whole routing rule: a
@@ -72,7 +72,7 @@ This is the decision that separates a good script from a bad one, and there are 
 to it.
 
 **Fresh subagent per item, or one shared subagent?** Every `agent()` call creates a new context.
-Sharing a context means sharing the *variable*:
+Sharing a context means sharing the _variable_:
 
 ```ts
 // Independent: each judge sees only its own item. Runs concurrently.
@@ -93,7 +93,7 @@ queue. Nothing rejects that script; the run simply takes as long as every item i
 **A name is an identity, and it has to be unique.** Naming is optional, but no two subagents
 in one run may share a non-empty name — a duplicate fails the whole run. Note what that
 means for the first snippet above: one fixed name inside a fan-out is a duplicate once per
-item, so it is written `` agent(`judge-${i.id}`) ``, per item. The compiler catches the
+item, so it is written ``agent(`judge-${i.id}`)``, per item. The compiler catches the
 literal form (`agent("judge")` inside a `.map`/`for...of`) before you submit; a name built
 at run time it cannot see, so that one costs you the run. Anonymous is always safe: drop
 the name when you have nothing per-item to build one from.
@@ -156,7 +156,9 @@ start its work. This delays a read-only consumer investigation that needs no new
 ```ts
 const service = agent("Service researcher");
 const ui = agent("UI researcher");
-const design = await service.ask("Inspect every layer, freeze all future APIs, implement shared and service changes, and run all checks.");
+const design = await service.ask(
+  "Inspect every layer, freeze all future APIs, implement shared and service changes, and run all checks.",
+);
 const consumers = await ui.ask("Inspect current UI consumers and tests; do not edit.");
 ```
 
@@ -175,6 +177,7 @@ The test harness delays deliveries and admits one or two asks at a time; the scr
 concurrency or calls a real provider during that test.
 
 <!-- bounded-delivery-example -->
+
 ```ts
 interface Investigation {
   conclusion: string;
@@ -199,7 +202,12 @@ const uiFacts = ui.ask<Investigation>(
 const baseline = await world.run("npm", ["run", "check:baseline"]);
 const [serviceInput, uiInput] = await Promise.all([serviceFacts, uiFacts]);
 if (baseline.exitCode !== 0 || serviceInput.blockers.length > 0 || uiInput.blockers.length > 0) {
-  return { conclusion: "Contract work is blocked; no implementation started.", findings: [], verified: [], notCovered: ["implementation and final acceptance"] };
+  return {
+    conclusion: "Contract work is blocked; no implementation started.",
+    findings: [],
+    verified: [],
+    notCovered: ["implementation and final acceptance"],
+  };
 }
 
 phase("Agree only the contract this change needs");
@@ -207,7 +215,12 @@ const contract = await service.ask<Contract>(
   `Goal: decide the minimum public contract from ${JSON.stringify({ serviceInput, uiInput })}. Scope: you alone may edit specs/feature.md and src/contract.ts; no service/UI implementation. Stop when current types, errors, single state owner and safety rules are specified with contract tests, or return ready=false with blockers. Do not run the full acceptance suite.`,
 );
 if (!contract.ready) {
-  return { conclusion: "Contract unresolved; dependent implementations were not started.", findings: [], verified: ["baseline checked"], notCovered: contract.blockers };
+  return {
+    conclusion: "Contract unresolved; dependent implementations were not started.",
+    findings: [],
+    verified: ["baseline checked"],
+    notCovered: contract.blockers,
+  };
 }
 
 phase("Implement and check each ready slice");
@@ -222,7 +235,10 @@ const slices = await Promise.all([serviceSlice, uiSlice]);
 phase("Check the final code after both slices finish");
 const acceptance = await world.run("npm", ["run", "check:acceptance"], { timeoutMs: 1_800_000 });
 return {
-  conclusion: acceptance.exitCode === 0 ? "Final acceptance passed." : "The change is unverified: final acceptance failed.",
+  conclusion:
+    acceptance.exitCode === 0
+      ? "Final acceptance passed."
+      : "The change is unverified: final acceptance failed.",
   findings: slices,
   verified: acceptance.exitCode === 0 ? ["baseline and final acceptance"] : ["baseline"],
   notCovered: acceptance.exitCode === 0 ? [] : [acceptance.stderr],
@@ -233,7 +249,7 @@ return {
 
 The author of a plan or a draft cannot see its gaps, because they filled them while
 writing. A reader with a separate context has no such fill, so the gaps show. That is the
-whole method, and it applies at every stage *inside* the workflow where something is
+whole method, and it applies at every stage _inside_ the workflow where something is
 drafted — a plan, a fix, a finding, the final report. It pays most on plans, which are
 cheap to critique and expensive to execute wrongly.
 
@@ -264,7 +280,7 @@ mechanism — a plan gets a reviewer who reads the code, findings get a confirme
 reader. A draft that came out of a planner–reviewer loop and then passed a fresh final
 reviewer has had its fresh eyes; a reader-proxy pass over the same text is a third session
 re-reading work two have already read. Two mechanisms on one deliverable is the ceiling, and
-it needs a reason you can say. And the rules above are about the subagents *inside* the
+it needs a reason you can say. And the rules above are about the subagents _inside_ the
 script, not a gate on submitting it: reading your own script once against the request is
 normally enough, and the run confirmation already puts the plan in front of the user. An
 independent read of the script by a fresh `Agent` is an option for a genuinely hard one — many
@@ -318,7 +334,7 @@ try {
 }
 ```
 
-Reach for `files.read` or `files.grep` only when the *script itself* must shard or branch on
+Reach for `files.read` or `files.grep` only when the _script itself_ must shard or branch on
 content. Deciding which files to hand out is script work; reading them is subagent work.
 
 **`world.run` is the deterministic gate.** When a check is fixed and machine-checkable — the
@@ -369,10 +385,10 @@ const verified = e2e.exitCode === 0;
 A check that exists in the repository and did not run is not "not covered"; it is
 unverified work (§10).
 
-## 6. Test the pieces before you commit
+## 6. Optional tests while authoring
 
-A workflow script is final at submit. The fixed logic inside it does not have to be: run it
-through the `EvalWorkflowSnippet` tool first, which compiles and executes a snippet against
+A workflow script is final at submit. When a specific parser, filter or gate needs a focused
+test, use the optional `EvalWorkflowSnippet` tool, which compiles and executes a snippet against
 the same compiler, sandbox and world-read path a real run uses, synchronously and without
 persisting anything. What passed there pastes into the workflow verbatim. Send the snippet
 as `code`, or as `path` to a file holding it when you have already written it out — the
@@ -385,6 +401,15 @@ only when testing fixed parser, glob, gate, or command-output logic is valuable.
 a required step before `CreateWorkflow`. When a caller explicitly asks for `/lemon`, skip
 `EvalWorkflowSnippet` and submit the workflow directly with one `CreateWorkflow` call whose
 only workflow source is `script`.
+
+**Repair the actual request:** after a source conflict, remove `path` entirely for inline code
+or remove `code` for a file source. Preserve the original snippet and valid timeout. Never
+replace the unused field with null, an empty string, a directory or a made-up path. Changing
+the path while retaining both fields repeats the same error. Confirm the next request's fields;
+claiming that only code was sent is not evidence. If the displayed signature requires both
+sources but execution rejects them together, report the contract mismatch instead of filling
+placeholders. A source rejection did not execute the snippet; execution failures may have effects.
+Merely understanding or investigating a workflow does not authorize creating a new run.
 
 Snippet work is exactly the non-subagent part: what a glob really returns (workspace-relative,
 sorted), whether a grep pattern overruns its cap, how `world.run("lean", ...)`'s stderr
@@ -404,13 +429,11 @@ result into a container and fishing it out later, or routing it through a clever
 earns an analyzability diagnostic instead.
 
 `Promise.all` is a join, and a join is a barrier: nothing after it starts until the slowest
-item before it has landed. Parallelism comes from *not awaiting yet*:
+item before it has landed. Parallelism comes from _not awaiting yet_:
 
 ```ts
 // Concurrent: nothing is awaited until the join.
-const all = await Promise.all(
-  paths.map((p) => agent(`reviewer-${p}`).ask<Review>(`Review ${p}`)),
-);
+const all = await Promise.all(paths.map((p) => agent(`reviewer-${p}`).ask<Review>(`Review ${p}`)));
 
 // Serial: each await blocks the next call. Only write this when you mean it.
 for (const p of paths) results.push(await agent(`reviewer-${p}`).ask<Review>(`Review ${p}`));
@@ -424,9 +447,13 @@ once at the end:
 
 ```ts
 // ✗ Two barriers: no finding is confirmed until every file has been reviewed.
-const reviews = await Promise.all(paths.map((p) => agent(`reviewer-${p}`).ask<Review>(`Review ${p}`)));
+const reviews = await Promise.all(
+  paths.map((p) => agent(`reviewer-${p}`).ask<Review>(`Review ${p}`)),
+);
 const confirmed = await Promise.all(
-  reviews.flatMap((r) => r.findings).map((f, i) => agent(`confirmer-${i}`).ask<Confirmation>(`Reproduce: ${JSON.stringify(f)}`)),
+  reviews
+    .flatMap((r) => r.findings)
+    .map((f, i) => agent(`confirmer-${i}`).ask<Confirmation>(`Reproduce: ${JSON.stringify(f)}`)),
 );
 
 // ✓ One join: each file's findings go to their confirmers the moment its review lands.
@@ -435,7 +462,9 @@ const confirmed = (
     paths.map(async (p) => {
       const review = await agent(`reviewer-${p}`).ask<Review>(`Review ${p}`);
       return Promise.all(
-        review.findings.map((f, i) => agent(`confirmer-${p}-${i}`).ask<Confirmation>(`Reproduce: ${JSON.stringify(f)}`)),
+        review.findings.map((f, i) =>
+          agent(`confirmer-${p}-${i}`).ask<Confirmation>(`Reproduce: ${JSON.stringify(f)}`),
+        ),
       );
     }),
   )
@@ -445,7 +474,7 @@ const confirmed = (
 The stages that genuinely need everyone — a triage that ranks on one scale, a synthesis that
 deduplicates across findings — are the legitimate barriers, and they are few. A shared,
 calibrated subagent is not one of them: asks on it queue FIFO, so feeding it per item as
-results land keeps it consistent *and* keeps the pipeline moving (§11).
+results land keeps it consistent _and_ keeps the pipeline moving (§11).
 
 One rejection inside `Promise.all` rejects the whole join and the sibling results with it.
 When one bad item should cost one item, catch inside the callback (examples #3) or use
@@ -460,6 +489,7 @@ every stage gets a `phase("...")` marker at its head, and the arrows between the
 are inferred from the same analysis:
 
 <!-- compile -->
+
 ```ts
 interface Attempt {
   /** One sentence: the optimization this round is trying. */
@@ -553,18 +583,18 @@ desk what is happening: say what the work is, in the words the user would use, i
 language the user is speaking in this session. The machinery — fan-out, gate, node, stage,
 pipeline — is yours, not theirs, and so is the numbering.
 
-| Read by the user | Write | Not |
-| --- | --- | --- |
-| Phase name | Review each changed file / 逐个检查改动的文件 | Fan-out review stage / 文件评审阶段 |
-| Phase name | Check that the tests still pass / 确认测试仍然通过 | Gate: test verification / 执行测试验证任务 |
-| Subagent name | Code reviewer / 代码评审员 | reviewer_2 / 节点3 |
-| Subagent name | Benchmark runner / 跑基准测试的人 | runner / 子代理A |
-| Phase name | Independent review of the final plan / 请没看过方案的人再审一遍 | Cold read of the plan / 冷读方案 |
-| Subagent name | Independent reviewer / 独立评审员 | cold-reviewer / 冷眼评审 |
-| `log` line | Reviewing 12 changed files / 正在检查 12 个改动的文件 | Fan-out sized: n=12 / 扇出阶段初始化完成 |
-| Report conclusion | Two of the twelve files have real bugs, both in the parser. / 12 个文件里有 2 个有真问题，都在解析器里。 | The workflow executed successfully and produced findings. / 工作流已成功执行并生成结果。 |
-| Artifact title | Review report / 评审报告 | report-artifact-v1 / 产物输出 |
-| Escalation question | Should the threshold be 94 rather than 96? / 阈值应该是 94 而不是 96 吗？ | Requesting clarification regarding gate configuration parameters / 请求对门控配置参数进行澄清 |
+| Read by the user    | Write                                                                                                    | Not                                                                                           |
+| ------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Phase name          | Review each changed file / 逐个检查改动的文件                                                            | Fan-out review stage / 文件评审阶段                                                           |
+| Phase name          | Check that the tests still pass / 确认测试仍然通过                                                       | Gate: test verification / 执行测试验证任务                                                    |
+| Subagent name       | Code reviewer / 代码评审员                                                                               | reviewer_2 / 节点3                                                                            |
+| Subagent name       | Benchmark runner / 跑基准测试的人                                                                        | runner / 子代理A                                                                              |
+| Phase name          | Independent review of the final plan / 请没看过方案的人再审一遍                                          | Cold read of the plan / 冷读方案                                                              |
+| Subagent name       | Independent reviewer / 独立评审员                                                                        | cold-reviewer / 冷眼评审                                                                      |
+| `log` line          | Reviewing 12 changed files / 正在检查 12 个改动的文件                                                    | Fan-out sized: n=12 / 扇出阶段初始化完成                                                      |
+| Report conclusion   | Two of the twelve files have real bugs, both in the parser. / 12 个文件里有 2 个有真问题，都在解析器里。 | The workflow executed successfully and produced findings. / 工作流已成功执行并生成结果。      |
+| Artifact title      | Review report / 评审报告                                                                                 | report-artifact-v1 / 产物输出                                                                 |
+| Escalation question | Should the threshold be 94 rather than 96? / 阈值应该是 94 而不是 96 吗？                                | Requesting clarification regarding gate configuration parameters / 请求对门控配置参数进行澄清 |
 
 The method names in this skill — fresh eyes, independent read — are English idioms for you,
 not words for the user. Carry the idea across, not the words: in Chinese that is 独立复核 or
@@ -604,7 +634,7 @@ turns on what only they can do.
 **Gate at the task's scale.** `verified` names the commands that actually decided the
 result, and the reader will hold them against what they asked for. A unit suite in
 `verified` and the end-to-end suite in `notCovered` is not a verified deliverable; it is an
-unverified one with a disclosure attached. `notCovered` is for what *could not* be checked —
+unverified one with a disclosure attached. `notCovered` is for what _could not_ be checked —
 no test exists for it, the environment lacks the tool, the check needs something only the
 user has — never for a check that exists in the repository and was skipped because it is
 slow or because the fast tier already passed. If the strongest check the request implies
@@ -627,6 +657,7 @@ in the order below; what the user themselves keep is the artifact of the next se
 Return this shape (copy the interfaces; they compile as-is) rather than a bare array:
 
 <!-- compile -->
+
 ```ts
 interface Finding {
   /** Workspace-relative path, with a line when it applies: "src/a.ts:42". */
@@ -670,7 +701,7 @@ covered. `notCovered` says what it did not look at and why, which is the differe
 speaking in this session.
 
 **Deliver artifacts.** The `return` is read by the main agent, which retells it. `artifact.*`
-is the other channel: things the *user* opens, shown as cards beside the run while it is
+is the other channel: things the _user_ opens, shown as cards beside the run while it is
 still going and kept after it ends. Two habits:
 
 - **Every run publishes its deliverable.** The deliverable is whatever the user asked for.
@@ -718,6 +749,7 @@ cap — and the honest response is to hand the gap back to a subagent and publis
 than let a run end with nothing the user can open:
 
 <!-- compile -->
+
 ```ts
 interface RoundOutcome {
   /** 1-based round number. */
@@ -754,11 +786,17 @@ for (let round = 1; round <= 3; round += 1) {
 
 phase("Hand the user the profile and the write-up");
 try {
-  await artifact.file("profile", "out/profile.html", { title: "Query profile after the last round" });
+  await artifact.file("profile", "out/profile.html", {
+    title: "Query profile after the last round",
+  });
 } catch {
   const profiler = agent("profiler");
-  await profiler.ask("out/profile.html is missing. Profile the query path as it stands and write the profile there.");
-  await artifact.file("profile", "out/profile.html", { title: "Query profile after the last round" });
+  await profiler.ask(
+    "out/profile.html is missing. Profile the query path as it stands and write the profile there.",
+  );
+  await artifact.file("profile", "out/profile.html", {
+    title: "Query profile after the last round",
+  });
 }
 const latest = rounds[rounds.length - 1]?.queryMs ?? 0;
 await artifact.markdown(
@@ -782,7 +820,7 @@ return {
 };
 ```
 
-One `report` call feeds both surfaces: the tagged item lands on the chart *and* in the run's
+One `report` call feeds both surfaces: the tagged item lands on the chart _and_ in the run's
 progressive results, so tagging costs nothing and adds a picture. Three cards, none repeating
 another: the chart is what the user watched, the profile is what a person opens, the report
 is what they keep. The CSV the bench also wrote stays in the workspace — its rows are the
@@ -795,6 +833,7 @@ independently, and hand back a report. Everything a file needs happens as soon a
 review lands; the only join is the cross-file deduplication that needs every finding.
 
 <!-- compile -->
+
 ```ts
 interface Finding {
   /** Workspace-relative path, with a line when it applies: "src/a.ts:42". */
@@ -851,7 +890,10 @@ log(`reviewing ${paths.length} changed files`);
 // One triage subagent for all findings: severity only means anything if it is judged on a
 // consistent scale. It is a queue, not a barrier — asks on it run FIFO, so a finding reaches
 // it the moment its file's review lands, whichever file that is.
-const triage = agent("triage", "You decide which review findings deserve a human's attention. Be strict.");
+const triage = agent(
+  "triage",
+  "You decide which review findings deserve a human's attention. Be strict.",
+);
 
 // One reviewer per file, fresh each: the files are unrelated, so nothing is gained by
 // sharing a context and everything is gained by running them at once. Triage and
@@ -891,8 +933,10 @@ log(`${confirmed.length} findings confirmed or labelled`);
 // The one stage that genuinely needs every finding: two reviewers can flag the same root
 // cause from two files, and only a reader of the whole list can merge them.
 phase("Merge duplicate findings across files and write them up");
-const digest = await agent("editor", "You merge review findings that share a root cause and write them up for the engineer who fixes them.")
-  .ask<Digest>(`Merge duplicates and write these up:\n${JSON.stringify(confirmed)}`);
+const digest = await agent(
+  "editor",
+  "You merge review findings that share a root cause and write them up for the engineer who fixes them.",
+).ask<Digest>(`Merge duplicates and write these up:\n${JSON.stringify(confirmed)}`);
 
 const verifiedCount = confirmed.filter((f) => f.status === "verified").length;
 await artifact.markdown(
@@ -905,7 +949,9 @@ await artifact.markdown(
     ...digest.lines.map((line) => `- ${line}`),
     "",
     "## Every finding",
-    ...confirmed.map((f) => `- **${f.where}** (${f.severity}, ${f.status}): ${f.what}\n  ${f.evidence}`),
+    ...confirmed.map(
+      (f) => `- **${f.where}** (${f.severity}, ${f.status}): ${f.what}\n  ${f.evidence}`,
+    ),
   ].join("\n"),
   { title: "Review report" },
 );
@@ -929,38 +975,38 @@ merging and writing up, not re-checking.
 
 ## 12. Anti-patterns
 
-| What you wrote | What it costs you |
-| --- | --- |
-| Hoisted one subagent out of a fan-out for tidiness | The fan-out silently became a FIFO queue |
-| Gave every subagent in a fan-out the same fixed name | Every name in a run must be unique: a literal one is rejected at compile time, a computed one kills the run at the second item. Name per item or stay anonymous |
-| A fresh subagent each loop round | Round five re-learns everything round four knew, at full price |
-| Accumulated findings in an array, returned at the end | A failure on the last task loses all of them; `report` as you go |
-| Interpolated a whole file into the prompt | Paid tokens to tell a subagent something its own tools would have read |
-| A wide `files.grep` with no glob | The call rejects; it does not quietly hand you a partial workspace |
-| An unbounded `while` | The run dies on a cap instead of finishing |
-| Asked a subagent to run the tests and report whether they passed | Paid a session for what `world.run` does as code — and trusted a pass/fail claim the subagent can fake |
-| Built the `world.run` command name from a variable or template hole | Compile fails: the user approves the script's command set, so the command must be a literal; runtime values belong in the args array |
-| Submitted a workflow to find out whether a parse function works | A full run spent on what `EvalWorkflowSnippet` answers synchronously |
-| Dereferenced a `.find()` / `.match()` result or an optional property without a guard | Compile fails: `strict` keeps those `T \| undefined` / `null`; plain `items[i]` needs no guard (`noUncheckedIndexedAccess` is off) |
-| `Date.now()` / `Math.random()` / `fetch` / `fs` | Rejected at compile time; a replayable run cannot contain them |
-| Awaited each call in a loop that had no ordering requirement | Serial wall-clock for concurrent work |
-| Interpolated a tunable constant (a threshold, a cap) into an ask message | Amending that one number rewrites every prompt that mentions it: an `AmendWorkflow` re-run misses cache at the first such ask and re-pays everything downstream |
-| Named a phase or a subagent after the machinery, in either language ("fan-out", "文件评审阶段", "节点3"), or shipped the script with no markers at all | The user approves a graph whose stages say nothing about their work — or thirty cards with no story (§9) |
-| Wrote a persona that says only "make the check pass" | Against a check it cannot pass, faking one is the obedient reading. Tell the subagent to escalate an impossible gate instead (§14) |
-| Asked the reviewer "is this good?" | A reviewer asked for approval approves; ask what would break it and what is missing (§3) |
-| Reported findings nobody confirmed | The user gets a list that cannot tell "seen" from "suspected"; confirm each finding independently and label the ones that failed (§10) |
-| Gated the loop on the unit tests and never ran the integration suite, the end-to-end suite, or the bench the request was about | The work passed the check that was cheap, not the one that decides; the strongest check runs at least once before `return` (§5) |
-| Wrote the gate from habit (`cargo test`, `node --test`) without reading the project's own scripts | The `package.json`, `Makefile` or README already named a stronger check, and the user knows it; survey the repository's checks before you gate (§5) |
-| Put a check that exists into `notCovered` because it was slow | An honest-looking report of unverified work; `notCovered` is for what could not be checked (§10) |
-| Returned a bare array as the run's result | The main agent has to improvise the deliverable, so the user gets a different shape every time; return the report shape (§10) |
-| Returned the report and published nothing | The user gets the main agent's retelling and nothing to keep; publish the deliverable — the file they asked for, or the findings in long form (§10) |
-| Published a CSV and a table of its rows, or a report and a copy of it | Two cards for one fact: the second is noise the user has to look past (§10) |
-| Declared a dashboard for a run nobody watches | Three points on a chart for a run that was over before anyone looked; a dashboard is for the person watching (§10) |
-| Stacked a reviewer loop, a fresh final reviewer, a per-finding confirmer and a reader-proxy read on one deliverable | Four sessions re-reading the same work; one deliverable gets one mechanism, two at most with a reason (§3) |
-| Sent a confirmer after a finding a `world.run` already decided, or let the hunter, the confirmer and the gate each run the suite | The same check paid three times; the exit code is the confirmation, and the gate runs the suite once (§10) |
-| `Promise.all` between two stages whose items map one to one (review every file, *then* confirm every finding) | The slowest reviewer gates every confirmer while the slots idle; chain the stages per item and join once (§7) |
-| Waited for a run you already knew was wrong to finish, or stopped it and left it | Everything after the fix point is re-paid either way; call `AmendWorkflow` on it now, while it runs (§13) |
-| Pasted a whole revised script inline after a diagnostic or an error | Thousands of tokens re-streamed for a small change: use one `AmendWorkflow` call with exact `edits` when the old fragment is known, otherwise edit the named file and submit its `path` (§13) |
+| What you wrote                                                                                                                                         | What it costs you                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hoisted one subagent out of a fan-out for tidiness                                                                                                     | The fan-out silently became a FIFO queue                                                                                                                                                      |
+| Gave every subagent in a fan-out the same fixed name                                                                                                   | Every name in a run must be unique: a literal one is rejected at compile time, a computed one kills the run at the second item. Name per item or stay anonymous                               |
+| A fresh subagent each loop round                                                                                                                       | Round five re-learns everything round four knew, at full price                                                                                                                                |
+| Accumulated findings in an array, returned at the end                                                                                                  | A failure on the last task loses all of them; `report` as you go                                                                                                                              |
+| Interpolated a whole file into the prompt                                                                                                              | Paid tokens to tell a subagent something its own tools would have read                                                                                                                        |
+| A wide `files.grep` with no glob                                                                                                                       | The call rejects; it does not quietly hand you a partial workspace                                                                                                                            |
+| An unbounded `while`                                                                                                                                   | The run dies on a cap instead of finishing                                                                                                                                                    |
+| Asked a subagent to run the tests and report whether they passed                                                                                       | Paid a session for what `world.run` does as code — and trusted a pass/fail claim the subagent can fake                                                                                        |
+| Built the `world.run` command name from a variable or template hole                                                                                    | Compile fails: the user approves the script's command set, so the command must be a literal; runtime values belong in the args array                                                          |
+| Submitted a workflow to find out whether a parse function works                                                                                        | A full run spent on what `EvalWorkflowSnippet` answers synchronously                                                                                                                          |
+| Dereferenced a `.find()` / `.match()` result or an optional property without a guard                                                                   | Compile fails: `strict` keeps those `T \| undefined` / `null`; plain `items[i]` needs no guard (`noUncheckedIndexedAccess` is off)                                                            |
+| `Date.now()` / `Math.random()` / `fetch` / `fs`                                                                                                        | Rejected at compile time; a replayable run cannot contain them                                                                                                                                |
+| Awaited each call in a loop that had no ordering requirement                                                                                           | Serial wall-clock for concurrent work                                                                                                                                                         |
+| Interpolated a tunable constant (a threshold, a cap) into an ask message                                                                               | Amending that one number rewrites every prompt that mentions it: an `AmendWorkflow` re-run misses cache at the first such ask and re-pays everything downstream                               |
+| Named a phase or a subagent after the machinery, in either language ("fan-out", "文件评审阶段", "节点3"), or shipped the script with no markers at all | The user approves a graph whose stages say nothing about their work — or thirty cards with no story (§9)                                                                                      |
+| Wrote a persona that says only "make the check pass"                                                                                                   | Against a check it cannot pass, faking one is the obedient reading. Tell the subagent to escalate an impossible gate instead (§14)                                                            |
+| Asked the reviewer "is this good?"                                                                                                                     | A reviewer asked for approval approves; ask what would break it and what is missing (§3)                                                                                                      |
+| Reported findings nobody confirmed                                                                                                                     | The user gets a list that cannot tell "seen" from "suspected"; confirm each finding independently and label the ones that failed (§10)                                                        |
+| Gated the loop on the unit tests and never ran the integration suite, the end-to-end suite, or the bench the request was about                         | The work passed the check that was cheap, not the one that decides; the strongest check runs at least once before `return` (§5)                                                               |
+| Wrote the gate from habit (`cargo test`, `node --test`) without reading the project's own scripts                                                      | The `package.json`, `Makefile` or README already named a stronger check, and the user knows it; survey the repository's checks before you gate (§5)                                           |
+| Put a check that exists into `notCovered` because it was slow                                                                                          | An honest-looking report of unverified work; `notCovered` is for what could not be checked (§10)                                                                                              |
+| Returned a bare array as the run's result                                                                                                              | The main agent has to improvise the deliverable, so the user gets a different shape every time; return the report shape (§10)                                                                 |
+| Returned the report and published nothing                                                                                                              | The user gets the main agent's retelling and nothing to keep; publish the deliverable — the file they asked for, or the findings in long form (§10)                                           |
+| Published a CSV and a table of its rows, or a report and a copy of it                                                                                  | Two cards for one fact: the second is noise the user has to look past (§10)                                                                                                                   |
+| Declared a dashboard for a run nobody watches                                                                                                          | Three points on a chart for a run that was over before anyone looked; a dashboard is for the person watching (§10)                                                                            |
+| Stacked a reviewer loop, a fresh final reviewer, a per-finding confirmer and a reader-proxy read on one deliverable                                    | Four sessions re-reading the same work; one deliverable gets one mechanism, two at most with a reason (§3)                                                                                    |
+| Sent a confirmer after a finding a `world.run` already decided, or let the hunter, the confirmer and the gate each run the suite                       | The same check paid three times; the exit code is the confirmation, and the gate runs the suite once (§10)                                                                                    |
+| `Promise.all` between two stages whose items map one to one (review every file, _then_ confirm every finding)                                          | The slowest reviewer gates every confirmer while the slots idle; chain the stages per item and join once (§7)                                                                                 |
+| Waited for a run you already knew was wrong to finish, or stopped it and left it                                                                       | Everything after the fix point is re-paid either way; call `AmendWorkflow` on it now, while it runs (§13)                                                                                     |
+| Pasted a whole revised script inline after a diagnostic or an error                                                                                    | Thousands of tokens re-streamed for a small change: use one `AmendWorkflow` call with exact `edits` when the old fragment is known, otherwise edit the named file and submit its `path` (§13) |
 
 ## 13. After you submit
 
@@ -989,7 +1035,7 @@ reported item. Go do other work, unless the user asked you to wait.
 
 When you genuinely need to look at a run:
 
-- `TaskOutput` blocks until a run *this session started* finishes. That is the waiting tool.
+- `TaskOutput` blocks until a run _this session started_ finishes. That is the waiting tool.
 - `GetWorkflowRun` is an instant snapshot and never waits. Use it when you must not block,
   or for a run another session owns — `TaskOutput` cannot see those.
 - `ListWorkflowRuns` enumerates the project's runs, including other sessions'.
@@ -1140,9 +1186,9 @@ suspect is waiting on you.
 
 **Write personas that make honesty the cheap move.** A subagent follows the instructions you
 wrote, so a persona that says "make the check pass" and stops there leaves faking a pass as
-the obedient reading. One sentence closes that off; adapt this one: *"If a check is
+the obedient reading. One sentence closes that off; adapt this one: _"If a check is
 impossible to pass, or your instructions contradict each other, escalate and say so plainly
-rather than working around it."*
+rather than working around it."_
 
 One ask gets three escalations. The fourth comes back as an ordinary result telling the
 subagent its escalation allowance is spent and to proceed on its own best judgement — a guard against
@@ -1151,6 +1197,7 @@ chatter, not an allowance to spend.
 ## 15. Going deeper
 
 - `${LCODE_SKILL_DIR}/patterns.md` — the topology catalogue: fan-out/fan-in, review sweeps,
+  plus the full authoring, phase/naming and saved-template guidance moved from tool descriptions.
   planner-reviewer loops, judge panels, staged pipelines, bounded discovery,
   `world.run`-gated verifier loops. Read it
   when you know the shape you want and want it written correctly.

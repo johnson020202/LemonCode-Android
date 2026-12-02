@@ -6,6 +6,7 @@ Official built-in content plugin for LCode. It provides:
 - `ponytail`: minimal, code-first engineering guidance from Dietrich Gebert's Ponytail project.
 - `caveman`: terse response guidance from Julius Brussee's Caveman project.
 - `dynamic-workflows`: LCode workflow authoring and recovery guidance.
+- `/insights` and `verifiable-delivery`: paired offline model evaluation, observed attempt cost estimates, and workspace file digests. Run the bundled `scripts/lcode-insights.mjs <semantic|cost|evidence> <input.json>` through the normal shell tool. No network or implicit model changes. Input formats are in the skill.
 
 `/lemon` applies Ponytail selectively to workflow topology and to engineering actors that already
 belong in the task. Caveman applies only to short user-visible progress and completion summaries;

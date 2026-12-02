@@ -2,11 +2,11 @@ plugins {
     id 'com.android.application'
 }
 
-String codeText = providers.environmentVariable('ANDROID_VERSION_CODE').getOrElse('1')
+String codeText = providers.environmentVariable('ANDROID_VERSION_CODE').getOrElse('50406')
 if (!(codeText ==~ /[1-9][0-9]{0,9}/) || codeText.toLong() > 2100000000L) {
     throw new GradleException('ANDROID_VERSION_CODE must be an integer from 1 to 2100000000')
 }
-String nameText = providers.environmentVariable('ANDROID_VERSION_NAME').getOrElse('0.2.1')
+String nameText = providers.environmentVariable('ANDROID_VERSION_NAME').getOrElse('5.4.6')
 if (nameText.trim().isEmpty() || nameText.length() > 100 || nameText.toCharArray().any { Character.isISOControl(it) }) {
     throw new GradleException('ANDROID_VERSION_NAME must be a nonempty printable version (max 100 characters)')
 }

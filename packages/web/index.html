@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <!-- 移动端镜像产物以相对 base(--base=./,scripts/build-mobile-web.mjs)构建,由
@@ -145,10 +145,43 @@
         align-items: center;
         justify-content: center;
         border-radius: 24px;
+        opacity: 0;
+        transform: scale(0.72);
+        transform-origin: 50%;
+        animation: 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards lcode-startup-logo-pop;
         background: linear-gradient(180deg, #000000 0%, #151718 100%);
         box-shadow:
           0 20px 25px -5px rgb(0 0 0 / 0.2),
           0 8px 10px -6px rgb(0 0 0 / 0.2);
+      }
+
+      @keyframes lcode-startup-logo-pop {
+        0% {
+          opacity: 0;
+          transform: scale(0.72);
+        }
+        38% {
+          opacity: 1;
+          transform: scale(1.045);
+        }
+        58% {
+          transform: scale(0.985);
+        }
+        76% {
+          transform: scale(1.008);
+        }
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .lcode-boot-loading__logo-shell {
+          opacity: 1;
+          animation: none;
+          transform: scale(1);
+        }
       }
 
       .lcode-boot-loading__logo-shell::before {

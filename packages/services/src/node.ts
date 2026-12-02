@@ -36,6 +36,9 @@ import {
 export {
   materializeLCodeBuiltinProviderConfig,
   LCODE_BUILTIN_PROVIDER_CONFIG_FILE_ENV,
+  getPersonalProviderAutoBackupStatus,
+  restorePersonalProviderAutoBackup,
+  PERSONAL_PROVIDER_CONFIG_FILE_NAME,
 } from "@lcode/provider-node";
 
 export { createFileService } from "./file/fileService.js";

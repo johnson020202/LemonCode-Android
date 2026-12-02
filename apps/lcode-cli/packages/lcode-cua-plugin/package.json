@@ -1,11 +1,11 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "@lcode/lcode-cua-plugin",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Repository-owned Computer Use SDK, documentation, and skill for the shared node_repl host.",
-  "author": "Lemon",
   "license": "MIT",
+  "author": "Lemon",
   "type": "module",
   "main": "./scripts/computer-use-client.mjs"
 }

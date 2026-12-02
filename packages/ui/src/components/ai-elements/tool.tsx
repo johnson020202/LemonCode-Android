@@ -114,13 +114,27 @@ export type ToolInputProps = ComponentProps<"div"> & {
   input: ToolPart["input"];
 };
 
+const MAX_TOOL_PREVIEW_CHARS = 12_000;
+
+function formatToolPreviewJson(value: unknown): string {
+  try {
+    const serialized = JSON.stringify(value, null, 2) ?? "";
+    if (serialized.length <= MAX_TOOL_PREVIEW_CHARS) {
+      return serialized;
+    }
+    return `${serialized.slice(0, MAX_TOOL_PREVIEW_CHARS)}\n… (${serialized.length - MAX_TOOL_PREVIEW_CHARS} more chars truncated)`;
+  } catch {
+    return String(value ?? "");
+  }
+}
+
 export const ToolInput = ({ className, input, ...props }: ToolInputProps) => (
   <div className={cn("space-y-2 overflow-hidden", className)} {...props}>
     <h4 className="font-medium text-muted-foreground text-ui-base uppercase tracking-wide">
       Parameters
     </h4>
     <div className="max-h-60 overflow-auto rounded-md bg-muted/50">
-      <CodeBlock code={JSON.stringify(input, null, 2)} language="json" />
+      <CodeBlock code={formatToolPreviewJson(input)} language="json" />
     </div>
   </div>
 );
@@ -140,9 +154,13 @@ export const ToolOutput = ({ className, output, errorText, ...props }: ToolOutpu
   if (!errorText) {
     Output = <div>{output as ReactNode}</div>;
     if (typeof output === "object" && !isValidElement(output)) {
-      Output = <CodeBlock code={JSON.stringify(output, null, 2)} language="json" />;
+      Output = <CodeBlock code={formatToolPreviewJson(output)} language="json" />;
     } else if (typeof output === "string") {
-      Output = <CodeBlock code={output} language="json" />;
+      const displayOutput =
+        output.length <= MAX_TOOL_PREVIEW_CHARS
+          ? output
+          : `${output.slice(0, MAX_TOOL_PREVIEW_CHARS)}\n… (${output.length - MAX_TOOL_PREVIEW_CHARS} more chars truncated)`;
+      Output = <CodeBlock code={displayOutput} language="json" />;
     }
   }
 

@@ -77,6 +77,32 @@ export async function packageRuntimeForApk({ root = repoRoot } = {}) {
     resolve(root, "apps/lcode-cli/packages/cli/dist/lcode.cjs"),
     join(dataRoot, "server/lcode.cjs"),
   );
+  // 随包分发官方内置插件（与桌面端 resources/glm/packages/* 对齐），使手机本地 lcode.cjs
+  // 启动时通过 entrypointDir()/packages/*-plugin 直接完成 seed，无需联网拉取。
+  const serverPackagesDir = join(dataRoot, "server/packages");
+  await mkdir(serverPackagesDir, { recursive: true });
+  for (const cliPlugin of [
+    "node-repl-host",
+    "browser-use-plugin",
+    "lemon-workflow-plugin",
+    "lcode-cua-plugin",
+  ]) {
+    await cp(resolve(root, "apps/lcode-cli/packages", cliPlugin), join(serverPackagesDir, cliPlugin), {
+      recursive: true,
+      filter: (src) => !src.includes("/node_modules") && !src.endsWith(".DS_Store"),
+    });
+  }
+  for (const extraPlugin of [
+    "lcode-guide-plugin",
+    "plugin-creator-plugin",
+    "skill-creator-plugin",
+    "lemon-video-studio-plugin",
+  ]) {
+    await cp(resolve(root, "config/builtin-plugins", extraPlugin), join(serverPackagesDir, extraPlugin), {
+      recursive: true,
+      filter: (src) => !src.includes("/node_modules") && !src.endsWith(".DS_Store"),
+    });
+  }
   await cp(resolve(root, "apps/android/app/src/main/assets/www"), join(dataRoot, "server/www"), {
     recursive: true,
   });

@@ -21,7 +21,8 @@ export type SettingsSectionId =
   | "remoteControl"
   | "automations"
   | "shortcuts"
-  | "gitBackup";
+  | "gitBackup"
+  | "storage";
 
 type SettingsUsageTabTarget = "app" | "codingPlan";
 type SettingsPluginTabTarget = "plugins" | "mcps" | "skills" | "commands";
@@ -81,7 +82,8 @@ function isSettingsSectionId(value: string): value is SettingsSectionId {
     value === "remoteControl" ||
     value === "automations" ||
     value === "shortcuts" ||
-    value === "gitBackup"
+    value === "gitBackup" ||
+    value === "storage"
   );
 }
 

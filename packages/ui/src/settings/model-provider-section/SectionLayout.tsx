@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
+import { RotateCcw } from "lucide-react";
 import { TID_MODEL_PROVIDER_ADD_PROVIDER_BUTTON } from "@lcode/shared";
+import { Button } from "@/components/ui/button.js";
 import type { ModelProviderNavGroup } from "@/settings/model-provider-section/constants.js";
 import { ModelProviderSectionNavigation } from "@/settings/model-provider-section/Navigation.js";
 import { ProviderDetailFeedbackBoundary } from "@/settings/model-provider-section/ProviderDetailFeedback.js";
@@ -14,6 +16,10 @@ interface ModelProviderSectionLayoutProps {
   onRefresh: () => void;
   addProviderLabel: string;
   onAddProvider: () => void;
+  hasAutoBackup?: boolean;
+  restoringBackup?: boolean;
+  restoreBackupLabel?: string;
+  onRestoreBackup?: () => void;
   navigationGroups: ModelProviderNavGroup[];
   selectedNodeKey: string | null;
   onSelectNavItem: (item: ModelProviderNavGroup["items"][number]) => void;
@@ -38,6 +44,10 @@ export function ModelProviderSectionLayout({
   onRefresh,
   addProviderLabel,
   onAddProvider,
+  hasAutoBackup = false,
+  restoringBackup = false,
+  restoreBackupLabel,
+  onRestoreBackup,
   navigationGroups,
   selectedNodeKey,
   onSelectNavItem,
@@ -52,16 +62,32 @@ export function ModelProviderSectionLayout({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="text-ui-base leading-6 text-foreground-subtle">{description}</p>
-        <SettingsResourceHeaderActions
-          onRefresh={onRefresh}
-          onNew={onAddProvider}
-          refreshing={refreshButtonLoading}
-          refreshLabel={refreshButtonLoading ? loadingLabel : refreshLabel}
-          newLabel={addProviderLabel}
-          newTestId={TID_MODEL_PROVIDER_ADD_PROVIDER_BUTTON}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          {hasAutoBackup && onRestoreBackup && restoreBackupLabel ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5"
+              disabled={restoringBackup}
+              data-testid="model-provider-restore-backup-button"
+              onClick={onRestoreBackup}
+            >
+              <RotateCcw className="size-3.5" aria-hidden="true" />
+              <span>{restoreBackupLabel}</span>
+            </Button>
+          ) : null}
+          <SettingsResourceHeaderActions
+            onRefresh={onRefresh}
+            onNew={onAddProvider}
+            refreshing={refreshButtonLoading}
+            refreshLabel={refreshButtonLoading ? loadingLabel : refreshLabel}
+            newLabel={addProviderLabel}
+            newTestId={TID_MODEL_PROVIDER_ADD_PROVIDER_BUTTON}
+          />
+        </div>
       </div>
 
       {/*

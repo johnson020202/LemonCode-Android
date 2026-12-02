@@ -18,6 +18,7 @@ import {
   WandSparkles,
   Keyboard,
   FileSearch,
+  HardDrive,
   HardDriveUpload,
   Smartphone,
 } from "lucide-react";
@@ -174,6 +175,12 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     id: "gitBackup",
     icon: HardDriveUpload,
     titleId: "settings.gitBackup.title",
+    groupId: "dataAndStats",
+  },
+  {
+    id: "storage",
+    icon: HardDrive,
+    titleId: "settings.storageTitle",
     groupId: "dataAndStats",
   },
   {

@@ -1,7 +1,8 @@
 /* eslint-disable max-lines -- HTTP、WebSocket 与静态资源路由集中注册，保持同一鉴权顺序。 */
 import { randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
-import { basename, extname, relative, resolve, sep } from "node:path";
+import { basename, extname, join, relative, resolve, sep } from "node:path";
+import { homedir } from "node:os";
 import { hostname } from "node:os";
 import { Hono, type Context } from "hono";
 import { serve } from "@hono/node-server";
@@ -27,8 +28,21 @@ import {
   ISystemService,
   ITerminalService,
   IProviderProvisioningTargetService,
+  type IStorageService,
 } from "@lcode/services";
-import { createPublicRuntimeEnvironmentService } from "@lcode/services/node";
+import {
+  createFsStorageCleaner,
+  createFsVolumeProbe,
+  createPublicRuntimeEnvironmentService,
+  createStorageRootsResolver,
+  createStorageService,
+  getAppConfigDir,
+  getDataBaseDir,
+  getPersonalProviderAutoBackupStatus,
+  PERSONAL_PROVIDER_CONFIG_FILE_NAME,
+  restorePersonalProviderAutoBackup,
+  runStorageScan,
+} from "@lcode/services/node";
 import {
   formatLogPrefix,
   formatZodError,
@@ -37,8 +51,12 @@ import {
   LCODE_RPC_HOST_CAPABILITY_HEADER,
   lcodeSessionImportDeviceSyncParamsSchema,
   LCODE_VERSION,
+  STORAGE_CATEGORY_IDS,
   type ServerRemoteInfo,
   type ServerRemoteWorkspaceInfo,
+  type StorageCategoryId,
+  type StorageCleanRequest,
+  type StorageRootId,
 } from "@lcode/shared";
 import { connectRemote, createRemoteBackend, type RemoteConnection } from "./remote/index.js";
 import { createHostCapabilityStore } from "./hostCapability.js";
@@ -338,6 +356,82 @@ export function createHttpServer(
 
   app.get("/api/server-info", (c) => c.json(createServerInfo(options)));
   app.post("/api/rpc-host-capability", (c) => c.json(hostCapabilities.issue()));
+
+  // 个人供应商配置自动备份查询与一键恢复（与本地 provider_config.json 同目录同锁）。
+  const personalProviderFilePath = join(getAppConfigDir(), PERSONAL_PROVIDER_CONFIG_FILE_NAME);
+  app.get("/api/provider-backup/status", async (c) => {
+    try {
+      return c.json(await getPersonalProviderAutoBackupStatus(personalProviderFilePath));
+    } catch {
+      return c.json({ exists: false, updatedAtMs: null, providerCount: 0 });
+    }
+  });
+  app.post("/api/provider-backup/restore", async (c) => {
+    try {
+      const result = await restorePersonalProviderAutoBackup(personalProviderFilePath);
+      if (!result.restored) {
+        return c.json({ error: "No provider backup available" }, 404);
+      }
+      return c.json(result);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ error: message }, 500);
+    }
+  });
+
+  // 存储空间分类统计与安全清理（供 Android / Web 设置页「存储空间」使用）。
+  let localStorageService: IStorageService | null = null;
+  const getLocalStorageService = (): IStorageService => {
+    if (localStorageService) return localStorageService;
+    const volumeProbe = createFsVolumeProbe();
+    localStorageService = createStorageService({
+      roots: createStorageRootsResolver({ getHomeDir: homedir, getDataBaseDir }),
+      scanRunner: {
+        run: (request) => runStorageScan({ ...request, volumeProbe }),
+      },
+      cleaner: createFsStorageCleaner(),
+    });
+    return localStorageService;
+  };
+  app.get("/api/storage/snapshot", async (c) => {
+    return c.json(await getLocalStorageService().getSnapshot());
+  });
+  app.post("/api/storage/scan", async (c) => {
+    return c.json(await getLocalStorageService().startScan());
+  });
+  app.post("/api/storage/cancel", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { jobId?: unknown } | null;
+    if (typeof body?.jobId !== "string" || !body.jobId.trim()) {
+      return c.json({ error: "Invalid jobId" }, 400);
+    }
+    await getLocalStorageService().cancelScan(body.jobId.trim());
+    return c.json({ ok: true });
+  });
+  app.post("/api/storage/clean", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as {
+      rootId?: unknown;
+      categoryId?: unknown;
+    } | null;
+    const rootId = body?.rootId;
+    const categoryId = body?.categoryId;
+    if (
+      (rootId !== "home" && rootId !== "dataBaseDir") ||
+      typeof categoryId !== "string" ||
+      !(STORAGE_CATEGORY_IDS as readonly string[]).includes(categoryId)
+    ) {
+      return c.json({ error: "Invalid storage clean request" }, 400);
+    }
+    const request: StorageCleanRequest = {
+      rootId: rootId as StorageRootId,
+      categoryId: categoryId as StorageCategoryId,
+    };
+    try {
+      return c.json(await getLocalStorageService().clean(request));
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ error: message }, 400);
+    }
+  });
   // 设备同步落库：安卓原生层把从电脑拉到的快照交给本机 Agent 写成新会话。
   // 一次性 capability 与 /ws/host 共用，避免局域网内任意请求往本机会话库写数据。
   app.post("/api/device-sync/import", async (c) => {
@@ -500,6 +594,10 @@ export function createHttpServer(
   });
 
   injectWebSocket(server);
+  server.on("close", () => {
+    localStorageService?.dispose();
+    localStorageService = null;
+  });
 
   return server;
 }

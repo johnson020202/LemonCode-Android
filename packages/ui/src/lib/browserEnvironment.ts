@@ -70,6 +70,15 @@ export function writeSafeLocalStorage(key: string, value: string): void {
 }
 
 export function readNavigatorLanguage(): string | null {
+  if (
+    typeof window !== "undefined" &&
+    typeof (window as Window & { lemonAndroid?: { postMessage?: unknown } }).lemonAndroid
+      ?.postMessage === "function"
+  ) {
+    // 安卓原生端内置中文文案与中文本地化适配；跟随系统时默认落回 zh-CN（仍保留设置页手动切 en-US）。
+    return "zh-CN";
+  }
+
   if (typeof navigator === "undefined" || typeof navigator.language !== "string") {
     return null;
   }

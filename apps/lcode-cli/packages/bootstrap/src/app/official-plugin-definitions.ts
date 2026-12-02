@@ -78,13 +78,16 @@ const OFFICIAL_CUA_REQUIRED_SEED_PATHS = [
   "skills/computer-use/SKILL.md",
 ] as const;
 
-// lcode-guide 原本没有 requiredSeedPaths，seed 丢文件时会静默装出一个
-// 没有 /workflow 命令的插件——症状是命令不存在，没有任何诊断。commands/ 与技能正文都钉住。
+// lcode-guide 5.4.6 提供 /guide 命令与配置及排障技能集；dynamic-workflows 已归属 lemon-workflow。
 const OFFICIAL_LCODE_GUIDE_REQUIRED_SEED_PATHS = [
-  "commands/workflow.md",
-  "skills/dynamic-workflows/SKILL.md",
-  "skills/dynamic-workflows/examples.md",
-  "skills/dynamic-workflows/patterns.md",
+  "commands/guide.md",
+  "skills/lcode-configuration-guide/SKILL.md",
+] as const;
+
+const OFFICIAL_LEMON_VIDEO_STUDIO_REQUIRED_SEED_PATHS = [
+  "commands/video-studio.md",
+  "scripts/video-studio.mjs",
+  "skills/video-studio/SKILL.md",
 ] as const;
 
 const OFFICIAL_LEMON_WORKFLOW_REQUIRED_SEED_PATHS = [
@@ -255,7 +258,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
   {
     defaultEnabled: true,
     name: "plugin-creator",
-    version: "0.1.1",
+    version: "0.1.0",
     listing: {
       author: ZAI_AUTHOR,
       category: "utilities",
@@ -267,6 +270,9 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       },
     },
     rootCandidates: [
+      "config/builtin-plugins/plugin-creator-plugin",
+      "../../config/builtin-plugins/plugin-creator-plugin",
+      "../../../config/builtin-plugins/plugin-creator-plugin",
       "packages/plugin-creator-plugin",
       "../plugin-creator-plugin",
       "../../plugin-creator-plugin",
@@ -295,6 +301,9 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     },
     name: "skill-creator",
     rootCandidates: [
+      "config/builtin-plugins/skill-creator-plugin",
+      "../../config/builtin-plugins/skill-creator-plugin",
+      "../../../config/builtin-plugins/skill-creator-plugin",
       "packages/skill-creator-plugin",
       "../skill-creator-plugin",
       "../../skill-creator-plugin",
@@ -322,16 +331,45 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     name: "lemon-workflow",
     requiredSeedPaths: OFFICIAL_LEMON_WORKFLOW_REQUIRED_SEED_PATHS,
     rootCandidates: [
+      "apps/lcode-cli/packages/lemon-workflow-plugin",
       "packages/lemon-workflow-plugin",
       "../lemon-workflow-plugin",
       "../../lemon-workflow-plugin",
       "../../../lemon-workflow-plugin",
     ],
-    version: "0.1.0",
+    version: "0.1.1",
+  },
+  {
+    defaultEnabled: true,
+    listing: {
+      author: { name: "Lemon" },
+      category: "productivity",
+      displayName: "Lemon Video Studio",
+      displayName_i18n: { "zh-CN": "Lemon 视频工坊" },
+      description_i18n: {
+        "zh-CN": "检查、裁剪、编排与合成工作区短视频媒体资产。",
+      },
+      examplePrompts: ["/video-studio inspect workspace clips"],
+      examplePrompts_i18n: {
+        "zh-CN": ["/video-studio 检查工作区视频片段"],
+      },
+    },
+    name: "lemon-video-studio",
+    requiredSeedPaths: OFFICIAL_LEMON_VIDEO_STUDIO_REQUIRED_SEED_PATHS,
+    rootCandidates: [
+      "config/builtin-plugins/lemon-video-studio-plugin",
+      "../../config/builtin-plugins/lemon-video-studio-plugin",
+      "../../../config/builtin-plugins/lemon-video-studio-plugin",
+      "packages/lemon-video-studio-plugin",
+      "../lemon-video-studio-plugin",
+      "../../lemon-video-studio-plugin",
+      "../../../lemon-video-studio-plugin",
+    ],
+    version: "0.1.1",
   },
   {
     // 纯内容型插件（只有 commands + skills，无 MCP / 无系统依赖），默认启用，
-    // 让用户/agent 开箱即用地拿到 LCode 配置指南、自诊断技能与 dynamic workflow 编写指南。
+    // 让用户/agent 开箱即用地拿到 LCode 配置指南与自诊断技能。
     defaultEnabled: true,
     listing: {
       author: ZAI_AUTHOR,
@@ -353,12 +391,15 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     name: "lcode-guide",
     requiredSeedPaths: OFFICIAL_LCODE_GUIDE_REQUIRED_SEED_PATHS,
     rootCandidates: [
+      "config/builtin-plugins/lcode-guide-plugin",
+      "../../config/builtin-plugins/lcode-guide-plugin",
+      "../../../config/builtin-plugins/lcode-guide-plugin",
       "packages/lcode-guide-plugin",
       "../lcode-guide-plugin",
       "../../lcode-guide-plugin",
       "../../../lcode-guide-plugin",
     ],
-    version: "0.2.0",
+    version: "0.1.0",
   },
   {
     // 产品决策：电脑控制回退为默认关闭，需用户在设置页显式开启。
@@ -399,7 +440,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     // 只进入独立 Helper 资源。这里保持空数组，避免把开发机依赖或 producer 产物带入缓存。
     runtimeTopLevelPaths: [],
     // 公开 plugin manifest、UI 展示、缓存路径和 SEA 清单必须使用同一版本。
-    version: "0.1.0",
+    version: "0.1.1",
   },
 ];
 

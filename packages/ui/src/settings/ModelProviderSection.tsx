@@ -21,6 +21,7 @@ import {
 } from "@lcode/shared";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
+import { toast } from "@/components/ui/toast.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useModelProviders } from "@/hooks/useModelProviders.js";
 import { resolveEntitledAccountProviderAccess } from "@/lib/accountProviderAccess.js";
@@ -291,6 +292,70 @@ export function ModelProviderSection({
     );
   }, [providerSettingsView]);
   const providerConnectionRefreshSignal = providerSettingsView?.revision;
+  const [autoBackupStatus, setAutoBackupStatus] = useState<{
+    exists: boolean;
+    providerCount: number;
+  }>({ exists: false, providerCount: 0 });
+  const [restoringBackup, setRestoringBackup] = useState(false);
+
+  const loadAutoBackupStatus = useCallback(async () => {
+    if (typeof window === "undefined") return;
+    try {
+      const response = await fetch("/api/provider-backup/status", {
+        credentials: "same-origin",
+      });
+      if (!response.ok) return;
+      const data = (await response.json()) as { exists?: boolean; providerCount?: number };
+      setAutoBackupStatus({
+        exists: data.exists === true,
+        providerCount: typeof data.providerCount === "number" ? data.providerCount : 0,
+      });
+    } catch {
+      // 非 HTTP 运行时或远端不支持该接口时静默忽略。
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAutoBackupStatus();
+  }, [loadAutoBackupStatus, providerConnectionRefreshSignal]);
+
+  const handleRestoreBackup = useCallback(async () => {
+    const confirmed = await confirmDialog({
+      title: intl.formatMessage({ id: "settings.modelProvider.restoreBackupConfirmTitle" }),
+      description: intl.formatMessage(
+        { id: "settings.modelProvider.restoreBackupConfirmDescription" },
+        { count: autoBackupStatus.providerCount },
+      ),
+      confirmLabel: intl.formatMessage({ id: "settings.modelProvider.restoreBackup" }),
+      cancelLabel: intl.formatMessage({ id: "common.cancel" }),
+    });
+    if (!confirmed) return;
+    setRestoringBackup(true);
+    try {
+      const response = await fetch("/api/provider-backup/restore", {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(body?.error || `HTTP ${response.status}`);
+      }
+      // 等待本地个人配置仓储文件轮询感知新快照后再刷新列表。
+      await new Promise((resolveWait) => setTimeout(resolveWait, 1_150));
+      await Promise.all([refresh(), loadAutoBackupStatus()]);
+      toast(intl.formatMessage({ id: "settings.modelProvider.restoreBackupSuccess" }));
+    } catch (error) {
+      toast(
+        intl.formatMessage(
+          { id: "settings.modelProvider.restoreBackupFailed" },
+          { reason: error instanceof Error ? error.message : String(error) },
+        ),
+        { variant: "warning" },
+      );
+    } finally {
+      setRestoringBackup(false);
+    }
+  }, [autoBackupStatus.providerCount, confirmDialog, intl, loadAutoBackupStatus, refresh]);
   const [initialModelProviderTarget] = useState(() => consumePendingSettingsModelProviderTarget());
   const [invalidProviderTarget, setInvalidProviderTarget] = useState(() =>
     Boolean(
@@ -1068,6 +1133,12 @@ export function ModelProviderSection({
       }}
       addProviderLabel={intl.formatMessage({ id: "settings.modelProvider.addProviderAction" })}
       onAddProvider={() => setTemplatePickerOpen(true)}
+      hasAutoBackup={autoBackupStatus.exists}
+      restoringBackup={restoringBackup}
+      restoreBackupLabel={intl.formatMessage({ id: "settings.modelProvider.restoreBackup" })}
+      onRestoreBackup={() => {
+        void handleRestoreBackup();
+      }}
       navigationGroups={navigationGroups}
       selectedNodeKey={selectedNodeKey}
       onSelectNavItem={handleSelectNavItem}

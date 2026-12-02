@@ -130,7 +130,10 @@ one are the same shape written twice for exposition; in a real script write only
 
 ```ts
 const planner = agent("planner", "You write concrete, minimal implementation plans.");
-const reviewer = agent("reviewer", "You find the flaw in a plan. Approve only when you cannot. You never edit files.");
+const reviewer = agent(
+  "reviewer",
+  "You find the flaw in a plan. Approve only when you cannot. You never edit files.",
+);
 
 let feedback = "none";
 for (let round = 0; round < 5; round++) {
@@ -160,7 +163,10 @@ approval:
 
 ```ts
 phase("Independent review of the final plan");
-const second = await agent("independent-reviewer", "You review plans and never edit files.").ask<Review>(
+const second = await agent(
+  "independent-reviewer",
+  "You review plans and never edit files.",
+).ask<Review>(
   `You have not seen this plan before. Read it against the codebase. What would break it, and what is missing?
 ${JSON.stringify(plan)}`,
 );
@@ -180,8 +186,9 @@ where correlated judges would defeat the purpose:
 phase("Judge the finding from three angles");
 const votes = await Promise.all(
   ["correctness", "security", "does-it-reproduce"].map((lens) =>
-    agent(`judge-${lens}`)
-      .ask<Verdict>(`Judge this finding through the ${lens} lens. Try to refute it:\n${claim}`),
+    agent(`judge-${lens}`).ask<Verdict>(
+      `Judge this finding through the ${lens} lens. Try to refute it:\n${claim}`,
+    ),
   ),
 );
 const survives = votes.filter((v) => !v.refuted).length >= 2;
@@ -225,7 +232,9 @@ reproduced it.
 let best: Attempt | undefined;
 for (let round = 0; round < 6; round++) {
   phase("Attempt the fix");
-  const attempt = await worker.ask<Attempt>(`Attempt the fix. Prior failure: ${lastError ?? "none"}`);
+  const attempt = await worker.ask<Attempt>(
+    `Attempt the fix. Prior failure: ${lastError ?? "none"}`,
+  );
   phase("Check whether it actually passes");
   const check = await checker.ask<Check>(`Does this pass? ${JSON.stringify(attempt)}`);
   if (check.passed) return { attempt, rounds: round + 1, converged: true };
@@ -458,3 +467,68 @@ re-entering two markers out of order would stamp each other's steps.
 When one item failing should cost one item, catch inside the callback (examples #3) or use
 `Promise.allSettled` and read each outcome; a rejection inside a plain `Promise.all` rejects
 the join and the siblings with it.
+
+## Authoring reference moved from tool descriptions
+
+The tool retains the compiler API and hard rules. Read these details when useful; no extra preflight is mandatory. EvalWorkflowSnippet is optional, and /lemon submits directly.
+
+Authoring rules:
+
+- Plain TypeScript. Define result types with a plain `interface Foo { ... }` or `type Foo = ...` and pass them as `ask<T>` type arguments.
+- Compiled under `strict` (with `noUncheckedIndexedAccess` off): indexing an array or record (`items[i]`) needs no guard. `.find()`, `.match()`, `Map.get()` and optional properties still yield `T | undefined` / `null` and must be guarded before use.
+- Never use the `declare` modifier (`declare interface`, `declare const`, ...): the script is compiled inside a function body, where ambient declarations are illegal. (The facade block above uses `declare` because it is the host's ambient API description — do not imitate it; your script defines plain interfaces.)
+- No `export` statements either — the workflow's output is its final `return`.
+- Top-level `await` and a final `return <value>` are allowed; the returned value is exactly what you receive in the completion notification.
+- No `import` statements.
+- No Node/web APIs: `process`, `fetch`, `fs` do not exist and fail typechecking.
+- `world.run` executes a real command. Its first argument must be a compile-time string literal — the script's command set is shown to the user at confirmation — so interpolate runtime values into the args array, never into the command name. A nonzero exit code comes back as a value (`{ exitCode, stdout, stderr }`), not an exception: branch on `exitCode` for gate checks. Default timeout 300s; override per call with `timeoutMs` (no cap). Spawn failures and timeouts reject; stdout/stderr over 256KB each reject like any other over-cap world read.
+- Choose the gate from the repository, not from habit: before writing a `world.run` check, find the checks the project already defines (package.json scripts, a Makefile, CI, the README's verify command) and let the strongest one the request implies decide the exit. A fast unit suite may drive a loop's rounds, but the integration suite, end-to-end suite or bench that actually decides the request runs at least once before the final `return`, with the `timeoutMs` it needs. A check that exists and was skipped is not `notCovered`; it is unverified work, and the report must say so.
+- Verify in proportion to what a wrong claim costs: findings the user will act on as fact get an independent confirmer or a deciding `world.run`; a `world.run` that already decided needs no confirmer on top; creative or subjective output gets at most one independent read; a suite the script runs as a gate is run once, by the script — say so in the asks so subagents do not each run it again.
+- Give each non-trivial ask one deliverable, input paths, allowed/excluded scope and a stop condition; return narrow evidence/contracts or blockers, not guessed completion. Do not bundle investigation, interface decisions, implementation and final acceptance into one ask.
+- Start independent read-only investigations before awaiting a broad design; declaring an actor does not enqueue work. Await real contract/safety dependencies before implementation, use a single writer for shared files, and preserve same-actor FIFO. The skill carries examples.
+- Join with `Promise.all` only where the next step needs every item. Chain per-item work and checks as each input lands; join once before final integration checks after all relevant writes finish.
+- Choose bounded root execution for a small task, sequential slices for real dependencies/shared writes, and parallel lanes only where independence is established. Verify the final integrated workspace after all relevant writes settle; a branch's passing check or a cached world.run is historical evidence, not a current integration verdict. Keep command gates centralized and do not add fixed roles or extra reviewers when the deciding command already covers the requirement.
+- Optionally test uncertain fixed logic with EvalWorkflowSnippet when useful; /lemon submits directly: it runs a snippet against the same compiler and world-read path, and a passing snippet pastes into the workflow verbatim.
+- The workflow's final `return` is the report the main agent hands back. Return a report shape — a conclusion, findings with their evidence and whether each was confirmed, what was verified and how, what was not covered — rather than a bare array. The dynamic-workflows skill carries the interface to copy.
+- Publish what the user should see with `artifact.*`: a file a subagent wrote (`await artifact.file("book", "out/book.pdf", {title, primary: true})`, workspace-relative, copied at publish time, same id again = new version), a markdown you composed, or a dashboard declared once at the top (`artifact.chart("perf", {x, y})`) and fed by `report(item, "perf")`. When a run publishes more than one, mark the deliverable `primary: true` (one id per run) so the card and the run pane lead with it. Ids and the report tag are compile-time literals. Publishing rejects catchably when the file is missing or too large — that is the moment to hand the gap back to a subagent.
+- The final `return` stays the model-facing result; artifacts are the user-facing deliverable. Never put the same content in both.
+- Model-side errors never reach the script. Rate limits, concurrency limits, overload, network errors, timeouts and unknown provider errors are retried by the runtime without limit while it adapts the fan-out to what the provider accepts; a deterministic one (expired sign-in, model not in the plan, quota cap, invalid request) stops the whole run as `stopped` so the user can fix the cause and resume it — the script is never told. So do not write retry loops or `try`/`catch` for provider errors. Reserve `try`/`catch` and retry loops for logic failures — a subagent result that failed validation, a gate that did not pass, a world read over its cap, an artifact publish whose source file is missing, or a `ContextLimit` (the ask was too large for the model's context even after compaction: split the work or send less).
+- How many subagents work at once is the runtime's decision, not the script's. Do not design around it, and set the `max_concurrency` field only when the user asks to limit parallelism — never in response to provider errors.
+- The workflow's subagents run on the session model unless the `subagent_model` field says otherwise. Set it only when the user asks for the subagents to run on a specific model; you (the main agent) stay on the session model either way. ListModels lists what this host has configured.
+- On diagnostics, edit the file the result names and call the tool again with `path`; never paste the script a second time.
+
+Phases — required in every script, not optional:
+
+- Cover the whole script with `phase("...")` markers, one at the head of each stage, top to bottom. The confirmation graph the user approves draws one node per phase; without markers they get one card per step and no story. That graph is the user's entire experience of a workflow — supplying phases is part of writing one.
+- Name each phase for the user, in the language the user is speaking in this session: a short natural phrase saying what this stage accomplishes ("Research each changed file in parallel", "汇总并产出最终报告"). Orchestration vocabulary the user never chose — "fan-out", "gate", "aggregate" — is not a phase name; the user approves stages by what they do. Say it the way you would tell a colleague what is happening: "Check that the tests still pass" / "确认测试仍然通过", not "Gate: test verification" / "执行测试验证任务".
+- Mechanics: the name must be a compile-time string literal (no interpolation), and the call must be a standalone statement — the marker claims the rest of its enclosing block, nested blocks and inlined helper calls included, so a marker inside an `if` covers that branch only. Two markers with the same name are one phase, which is how a retry loop stays two nodes instead of per-round sprawl.
+- Every phase must contain at least one subagent `ask` or one `world.run`. A phase is a stage the user can watch progress through; plain script logic between two asks — reading `args`, shaping a prompt, building the final `return` — runs in a flash and shows no progress, so it is not a stage. Fold that logic into the phase before or after it. Do not open a phase for the setup at the top or the `return` at the bottom.
+
+Subagent names:
+
+- The confirmation graph draws one card per subagent, and the card text is the name you pass to `agent("...")`. Write it for the user, in the language the user is speaking in this session: a short concrete phrase saying what that subagent does in this script ("代码评审员", "Benchmark runner") — the way a colleague would refer to that role. A variable-style token or a number ("w1", "planner_2", "节点3", "子代理A") says nothing to the user.
+- A name is also an identity: it must be unique within the run, and a revised re-run matches its cached results by it. Keep names stable across revisions of the same script, and give duplicates in a loop their own computed names (see the facade).
+
+### Saving reusable scripts
+
+Save a dynamic-workflow script so it can be run again later by name. The required `scope` field decides where it lives. Project definitions go in `.lcode/workflows/<name>.dwf.ts`, committed with the repository like any other source file and visible only inside it. Global definitions go in `~/.lcode/workflows/<name>.dwf.ts` and are available from every project on this machine. Run either with CreateWorkflow's `saved` source; discover them with ListSavedWorkflows.
+
+When to call it — read this before you call it:
+
+- NEVER call this tool unsolicited. Saving writes a file into the user's repository; that is their decision, not yours.
+- When a workflow you just built looks reusable, SUGGEST it in prose first — one sentence naming what you would save and why — and then stop and wait. Call SaveWorkflow only after the user agrees.
+- If the user asks directly ("save this workflow", "保存这个工作流"), that is agreement: call it.
+- A workflow is worth suggesting when it would plausibly be run again with different inputs. A one-off script tailored to a single question is not; suggesting it wastes the user's attention and clutters the project.
+
+File format:
+
+- The saved file is valid TypeScript: a `/* lcode-workflow` block comment carrying YAML metadata, followed by the script verbatim.
+- `description` is required and shows up wherever the workflow is listed. `whenToUse` is optional guidance for whoever picks a workflow later — write it for a reader who has not seen this conversation.
+- `script_path` saves a working draft without re-emitting it: pass the file a CreateWorkflow or AmendWorkflow result named instead of `script`, and its body is what gets saved (a `/* lcode-workflow` block in that file is dropped — the metadata comes from the fields here).
+- Saving over an existing name REPLACES that workflow. The confirmation window tells the user whether this is a new file or an overwrite, so pick the name deliberately: reuse it to update a workflow, choose a new one to add a variant.
+
+Arguments:
+
+- Declare `args` when the workflow should be reusable with different inputs — a PR number, a directory, a depth. Each declaration gives a `type` (`string`, `number`, `boolean`, or `json` for anything else), and optionally a `description`, `required: true`, and a `default`.
+- Declared arguments are the workflow's calling convention: whoever runs it later must supply them, and CreateWorkflow validates the call against this declaration (unknown keys, missing required values and wrong types are rejected) before anything runs.
+- Declare exactly the values that would change between runs, and no more. Every declared argument is one more thing a future caller has to get right.

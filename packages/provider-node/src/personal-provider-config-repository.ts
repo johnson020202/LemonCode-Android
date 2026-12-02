@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import {
   ModelConfigRules,
   ProviderConfigMap,
@@ -28,6 +28,7 @@ export interface PersonalProviderConfigRecoveryEvent {
 
 export class NodePersonalProviderConfigRepository implements PersonalProviderConfigRepository {
   readonly #filePath: string;
+  readonly #autoBackupFilePath: string;
   readonly #stateFilePath: string;
   readonly #snapshotCache: ProviderConfigSnapshotCache;
   readonly #importLegacy?: () => Promise<ProviderConfigLayerUpdate | null>;
@@ -46,6 +47,7 @@ export class NodePersonalProviderConfigRepository implements PersonalProviderCon
   constructor(options: NodePersonalProviderConfigRepositoryOptions) {
     if (!options.filePath.trim()) throw new Error("Personal Provider Config filePath 不能为空");
     this.#filePath = options.filePath;
+    this.#autoBackupFilePath = `${options.filePath}.auto-backup.json`;
     this.#stateFilePath = `${options.filePath}.runtime.json`;
     this.#snapshotCache = new ProviderConfigSnapshotCache([this.#filePath, this.#stateFilePath]);
     this.#importLegacy = options.importLegacy;
@@ -174,7 +176,21 @@ export class NodePersonalProviderConfigRepository implements PersonalProviderCon
     // 使用与读取相同的规范形态再计算版本，避免外层规则键顺序使“写成功”的版本读回就变化。
     const canonical = decodeProviderConfigFile(encodeProviderConfigFile(update));
     const encoded = encodeProviderConfigFile(canonical);
-    await atomicWritePrivateTextFile(this.#filePath, JSON.stringify(encoded, null, 2));
+    const encodedText = JSON.stringify(encoded, null, 2);
+    // 覆盖写入前自动把上一个有效版本备份到同目录 sidecar，支持设置页一键回滚误改配置。
+    try {
+      const previous = await readJsonFileIfExists(this.#filePath);
+      if (previous !== null) {
+        const previousCanonical = encodeProviderConfigFile(decodeProviderConfigFile(previous.value));
+        const previousText = JSON.stringify(previousCanonical, null, 2);
+        if (previousText !== encodedText) {
+          await atomicWritePrivateTextFile(this.#autoBackupFilePath, previousText);
+        }
+      }
+    } catch {
+      // 备份失败或旧文件损坏时不阻塞正常保存。
+    }
+    await atomicWritePrivateTextFile(this.#filePath, encodedText);
     this.#snapshotCache.clear();
     this.#writeGeneration += 1;
     return canonical;
@@ -276,6 +292,68 @@ export function createNodePersonalProviderConfigRepository(
   options: NodePersonalProviderConfigRepositoryOptions,
 ): NodePersonalProviderConfigRepository {
   return new NodePersonalProviderConfigRepository(options);
+}
+
+export interface PersonalProviderAutoBackupStatus {
+  readonly exists: boolean;
+  readonly updatedAtMs: number | null;
+  readonly providerCount: number;
+}
+
+export interface PersonalProviderAutoBackupRestoreResult {
+  readonly restored: boolean;
+  readonly providerCount: number;
+}
+
+/** 查询个人供应商配置自动备份状态（不暴露任何凭据字段）。 */
+export async function getPersonalProviderAutoBackupStatus(
+  filePath: string,
+): Promise<PersonalProviderAutoBackupStatus> {
+  const backupPath = `${filePath}.auto-backup.json`;
+  const file = await readJsonFileIfExists(backupPath).catch(() => null);
+  if (file === null) {
+    return { exists: false, updatedAtMs: null, providerCount: 0 };
+  }
+  try {
+    const decoded = decodeProviderConfigFile(file.value);
+    const info = await stat(backupPath);
+    return {
+      exists: true,
+      updatedAtMs: Number.isFinite(info.mtimeMs) ? Math.round(info.mtimeMs) : null,
+      providerCount: decoded.providers.rules().length,
+    };
+  } catch {
+    return { exists: false, updatedAtMs: null, providerCount: 0 };
+  }
+}
+
+/** 使用文件锁原子恢复上一个自动备份的个人供应商配置，同时把当前版本留存在备份中以便再次撤销。 */
+export async function restorePersonalProviderAutoBackup(
+  filePath: string,
+): Promise<PersonalProviderAutoBackupRestoreResult> {
+  const backupPath = `${filePath}.auto-backup.json`;
+  return withFileLock(filePath, async () => {
+    const backupFile = await readJsonFileIfExists(backupPath);
+    if (backupFile === null) {
+      return { restored: false, providerCount: 0 };
+    }
+    const backupCanonical = decodeProviderConfigFile(backupFile.value);
+    const backupText = JSON.stringify(encodeProviderConfigFile(backupCanonical), null, 2);
+    const currentFile = await readJsonFileIfExists(filePath).catch(() => null);
+    if (currentFile !== null) {
+      try {
+        const currentCanonical = decodeProviderConfigFile(currentFile.value);
+        const currentText = JSON.stringify(encodeProviderConfigFile(currentCanonical), null, 2);
+        if (currentText !== backupText) {
+          await atomicWritePrivateTextFile(backupPath, currentText);
+        }
+      } catch {
+        // 当前配置文件损坏时直接用有效备份覆盖恢复即可。
+      }
+    }
+    await atomicWritePrivateTextFile(filePath, backupText);
+    return { restored: true, providerCount: backupCanonical.providers.rules().length };
+  });
 }
 
 async function readJsonFileIfExists(filePath: string): Promise<{ readonly value: unknown } | null> {

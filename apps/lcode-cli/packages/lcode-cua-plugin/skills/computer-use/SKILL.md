@@ -31,7 +31,7 @@ const root =
 const { join } = await import("node:path");
 const { pathToFileURL } = await import("node:url");
 const { setupComputerUseRuntime } = await import(
-  pathToFileURL(join(root, "scripts", "computer-use-client.mjs")).href,
+  pathToFileURL(join(root, "scripts", "computer-use-client.mjs")).href
 );
 await setupComputerUseRuntime({ globals: globalThis });
 ```
@@ -53,8 +53,10 @@ background app and does not steal the user's focus.
 
 Some Windows apps render their content into a custom surface (for example a
 single `MMUIRenderSubWindowHW` pane). A sparse tree in that case is expected, not
-evidence that Computer Use is unavailable: request a screenshot and use its current
-raster coordinates when no actionable element is exposed. The runtime also resolves
+evidence that Computer Use is unavailable. When the Helper identifies the process
+and window, `getApp` binds it even if its child tree is unreadable. Use
+`app.getAXStateAndScreenshot()` to inspect the window before targeting pixels.
+The runtime also resolves
 a localized app name through a unique live window title before attempting a launch;
 this does not require a product-specific name table or a DOM bridge.
 
@@ -97,7 +99,9 @@ interface Target {
   getAXState(options?: StateOptions): Promise<string>;
   getScreenshot(options?: ObservationOptions): Promise<Uint8Array>;
   getAXStateAndScreenshot(options?: StateOptions): Promise<StateAndScreenshot>;
-  elements(): Promise<{ index: number; kind: string; title: string | null; value: string | null; actions: string[] }[]>;
+  elements(): Promise<
+    { index: number; kind: string; title: string | null; value: string | null; actions: string[] }[]
+  >;
 
   paste(text: string, options?: PasteOptions): Promise<void>;
   click(target: number | Vec2, options?: ClickOptions): Promise<void>;
@@ -196,6 +200,14 @@ Action methods display nothing.
 
 ## Coordinates
 
+Observations and semantic actions stay in the background. Before event input
+(coordinates, keyboard or paste), the Helper focuses the bound window once and
+checks its identity, foreground state and geometry again. If it reports
+`FOREGROUND_REQUIRED`, do not repeat focus/input in a loop: use a suitable semantic
+action or ask the user to select that window. On `STALE_STATE`, observe again.
+Bind a known `window_id` when the app has chat, media or dialog sibling windows;
+do not switch to an unbound app to work around a stale window.
+
 Choose `x` and `y` only by looking at the current returned raster, with
 `0 <= x < width` and `0 <= y < height` for that raster. Submit those integers
 unchanged; CUA binds the current raster internally and owns every transform from
@@ -278,10 +290,15 @@ call. Arguments are strict: an undeclared key is refused. Each tool takes **one*
 arguments object — the names below are its keys, not positional parameters:
 `get_app_state({ app_ref: { bundle_id: "com.apple.Notes" }, include_screenshot: true })`.
 
-Name an app as the OS lists it (Windows: the Start-menu name, not a window title).
-Nothing takes the user's focus, except on Windows: launching a non-packaged app
-does, and `include_screenshot=true` un-minimizes — a minimized tree is fully
-usable, so keep the default.
+Discover existing targets with `list_apps({})`. Pass a current PID from that
+list to `list_windows({ app_ref: { pid } })`, then use its `window_id` to
+bind a specific window. `list_windows({})` is invalid. A PID from system process
+tools can exist without a window on the Helper's current desktop. If a PID
+lookup fails, refresh the inventory and verify the target window is open on that
+desktop before binding again. Use an installed app name to request launch.
+Event input may focus the bound window as described above. Launching or restoring
+a window can also affect focus; prefer the accessibility tree when pixels are not
+needed.
 
 ```
 list_apps({})
@@ -305,8 +322,11 @@ request_access({capabilities?})
 stop_computer_control({reason?})
 ```
 
-Argument shapes: `app_ref` / `app` is an `AppRef`, but a bare string here is
-read as a bundle id, so pass `{name: "Notes"}` for a display name.
+Low-level `app_ref` must be an object such as `{ name: "Notes" }`,
+`{ bundle_id: "com.apple.Notes" }`, or `{ pid }`. The bound `getApp()` API also
+accepts a string. A pre-dispatch `app_not_found` or `invalid_request` in
+`get_app_state` or `list_windows` throws a `ComputerUseError`. Correct the
+reference or rediscover the target before another call.
 `scroll_direction` is `up|down|left|right`, `scroll_amount` is pages, `strategy`
 is `auto|a11y|event`, and `return_state` is `compact|full|none` to return the app
 state in the same call. For `target`, `text_range`, `modifiers` and the response

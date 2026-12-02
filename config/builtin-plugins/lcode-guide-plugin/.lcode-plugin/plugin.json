@@ -1,0 +1,9 @@
+{
+  "name": "lcode-guide",
+  "version": "0.1.0",
+  "description": "LCode configuration and troubleshooting guide for MCP servers, slash commands, skills, hooks and plugins, with User/Workspace and local/remote Host guidance.",
+  "author": { "name": "Lemon" },
+  "license": "MIT",
+  "commands": "commands",
+  "skills": "skills"
+}

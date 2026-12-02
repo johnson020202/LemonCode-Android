@@ -113,6 +113,7 @@ const NEVER_RETRY_CODES = new Set([
   "NOT_SETTABLE",
   "NOT_SELECTABLE",
   "APP_NOT_FOUND",
+  "INVALID_APP",
   "AMBIGUOUS_APP",
   "LAUNCH_FAILED",
 ]);
@@ -293,25 +294,20 @@ function assertOk(methodName, result) {
   const actionSent = receipt.action_sent === true;
   if (!isError && dispatch !== "possibly_sent") return receipt;
   const brokerCode = brokerErrorCodeOf(result);
-  const code = isError
-    ? (ERROR_CODE_BY_BROKER[brokerCode] ?? "INTERNAL")
-    : "TIMEOUT";
+  const code = isError ? (ERROR_CODE_BY_BROKER[brokerCode] ?? "INTERNAL") : "TIMEOUT";
   const brokerDetails =
     receipt.details && typeof receipt.details === "object" && !Array.isArray(receipt.details)
       ? receipt.details
       : {};
-  throw new ComputerUseError(
-    messageOf(result, `${methodName} failed`),
-    {
-      code,
-      actionSent: actionSent || dispatch === "possibly_sent",
-      dispatchStatus: dispatch,
-      // Bug 根因：runtime 已保留 Helper details/retryable，旧 SDK receipt 白名单又把它们丢弃，
-      // 导致不可重试的启动错误被改写成 retry，且诊断身份消失。
-      details: { ...brokerDetails, method: methodName, ...(brokerCode ? { brokerCode } : {}) },
-      retryable: receipt.retryable,
-    },
-  );
+  throw new ComputerUseError(messageOf(result, `${methodName} failed`), {
+    code,
+    actionSent: actionSent || dispatch === "possibly_sent",
+    dispatchStatus: dispatch,
+    // Bug 根因：runtime 已保留 Helper details/retryable，旧 SDK receipt 白名单又把它们丢弃，
+    // 导致不可重试的启动错误被改写成 retry，且诊断身份消失。
+    details: { ...brokerDetails, method: methodName, ...(brokerCode ? { brokerCode } : {}) },
+    retryable: receipt.retryable,
+  });
 }
 
 // ─────────────────────────────────────────────────────────── 目标绑定
@@ -426,15 +422,53 @@ function alternateAppRef(target, windowId) {
  */
 function isAppNotFound(result) {
   if (!result?.isError) return false;
+  const receipt = receiptOf(result);
+  if (receipt.action_sent === true || receipt.dispatch_status === "possibly_sent") return false;
   if (brokerErrorCodeOf(result) === "app_not_found") return true;
-  return textBlocks(result).some((text) =>
-    /target app is not running/u.test(text),
+  return textBlocks(result).some((text) => /target app is not running/u.test(text));
+}
+
+function isUndispatchedAppLookupFailure(method, result) {
+  if ((method !== "get_app_state" && method !== "list_windows") || !result?.isError) return false;
+  const receipt = receiptOf(result);
+  return (
+    receipt.dispatch_status === "not_sent" &&
+    receipt.action_sent === false &&
+    (receipt.code === "app_not_found" || receipt.code === "invalid_request")
   );
+}
+
+function windowRefFromUnavailableTree(result, requested) {
+  if (!result?.isError) return undefined;
+  const receipt = receiptOf(result);
+  const ref = receipt.details?.app_ref;
+  if (
+    receipt.code !== "element_unavailable" ||
+    receipt.action_sent !== false ||
+    receipt.dispatch_status !== "not_sent" ||
+    receipt.details?.reason !== "accessibility_tree_unavailable" ||
+    !Number.isSafeInteger(ref?.pid) ||
+    ref.pid <= 0 ||
+    !Number.isSafeInteger(ref.window_id) ||
+    ref.window_id < 0 ||
+    (requested.pid !== undefined && requested.pid !== ref.pid) ||
+    (requested.window_id !== undefined && requested.window_id !== ref.window_id)
+  ) {
+    return undefined;
+  }
+  return { pid: ref.pid, window_id: ref.window_id };
 }
 
 const DIRECTIONS = new Set(["up", "down", "left", "right", "u", "d", "l", "r"]);
 const LONG_DIRECTION = { u: "up", d: "down", l: "left", r: "right" };
-const MOUSE_BUTTONS = { left: "left", right: "right", middle: "middle", l: "left", r: "right", m: "middle" };
+const MOUSE_BUTTONS = {
+  left: "left",
+  right: "right",
+  middle: "middle",
+  l: "left",
+  r: "right",
+  m: "middle",
+};
 
 // ─────────────────────────────────────────────────────────── 展示
 
@@ -460,8 +494,8 @@ function isFrameAuthorityText(value) {
   // `lcode_cua_frame_ref` 从投影中过滤掉。这里只负责保留候选，严格校验仍由 host/core 完成。
   return Boolean(
     parsed &&
-      ((parsed.type === "lcode_cua_frame_ref" && parsed.schemaVersion === 1) ||
-        (Object.keys(parsed).length === 1 && Object.hasOwn(parsed, "image_ref"))),
+    ((parsed.type === "lcode_cua_frame_ref" && parsed.schemaVersion === 1) ||
+      (Object.keys(parsed).length === 1 && Object.hasOwn(parsed, "image_ref"))),
   );
 }
 
@@ -473,7 +507,8 @@ function projectToHost(globals, result) {
   const sink = globals.nodeRepl?.emitStructuredResult;
   if (typeof sink !== "function" || !result || !Array.isArray(result.content)) return;
   const media = result.content.filter(
-    (block) => block?.type === "image" || (block?.type === "text" && isFrameAuthorityText(block.text)),
+    (block) =>
+      block?.type === "image" || (block?.type === "text" && isFrameAuthorityText(block.text)),
   );
   if (media.length > 0) {
     // 带图的观察必须**保留**自己的 structuredContent（投影后）。
@@ -900,13 +935,30 @@ function resolveTextRange(binding, elementIndex, text, options) {
  * （macOS cmd，Linux / Windows ctrl）。
  */
 const KEY_ALIASES = Object.freeze({
-  return: "return", enter: "return", kp_enter: "return",
-  control_l: "ctrl", control_r: "ctrl", control: "ctrl", ctrl: "ctrl",
-  alt_l: "alt", alt_r: "alt", meta_l: "alt", alt: "alt",
-  shift_l: "shift", shift_r: "shift", shift: "shift",
-  escape: "esc", esc: "esc",
-  prior: "pageup", next: "pagedown",
-  period: ".", comma: ",", greater: ">", slash: "/", minus: "-", equal: "=",
+  return: "return",
+  enter: "return",
+  kp_enter: "return",
+  control_l: "ctrl",
+  control_r: "ctrl",
+  control: "ctrl",
+  ctrl: "ctrl",
+  alt_l: "alt",
+  alt_r: "alt",
+  meta_l: "alt",
+  alt: "alt",
+  shift_l: "shift",
+  shift_r: "shift",
+  shift: "shift",
+  escape: "esc",
+  esc: "esc",
+  prior: "pageup",
+  next: "pagedown",
+  period: ".",
+  comma: ",",
+  greater: ">",
+  slash: "/",
+  minus: "-",
+  equal: "=",
 });
 
 function normalizeKeyChord(chord, platform) {
@@ -937,7 +989,7 @@ export async function setupComputerUseRuntime({ globals }) {
 
   const platform = globals.process?.platform ?? process.platform;
 
-  const call = async (methodName, args) => {
+  const call = async (methodName, args, bindingProbe = false) => {
     // not-ready 是 Helper 冷启动的正常一步，不是失败：payload 明确要求"稍等后重试同一
     // 调用"。只在 retryable 为真时重试 —— possibly_sent 的动作绝不重放（见常量注释）。
     for (let attempt = 0; ; attempt += 1) {
@@ -945,7 +997,13 @@ export async function setupComputerUseRuntime({ globals }) {
       const result = await bridge.call(methodName, args ?? {});
       const notReady = notReadyEnvelopeOf(result);
       if (!notReady) {
-        projectToHost(globals, result);
+        // 发现失败可能在本 cell 内被捕获并恢复。提前投影会重复输出错误，还会把恢复后的 cell 标成失败。
+        if (
+          !isUndispatchedAppLookupFailure(methodName, result) &&
+          !(bindingProbe && windowRefFromUnavailableTree(result, args.app_ref))
+        ) {
+          projectToHost(globals, result);
+        }
         return result;
       }
       if (notReady.retryable !== true || attempt >= NOT_READY_MAX_ATTEMPTS - 1) {
@@ -981,7 +1039,7 @@ export async function setupComputerUseRuntime({ globals }) {
     treeSeen: false,
   });
 
-  const bindApp = async (target, windowId) => {
+  const resolveBinding = async (target, windowId) => {
     let objectRef;
     let label = typeof target === "string" ? target : "";
     // 也接受工具层那种 app_ref 对象。SKILL 把绑定面和逃逸口并排放着，模型学到
@@ -1010,30 +1068,33 @@ export async function setupComputerUseRuntime({ globals }) {
     }
     let appRef = objectRef ?? appRefFor(target, windowId);
     const binding = createBinding(label, appRef);
-    const app = createTarget(ctx, binding);
-    // 绑定即观察（对齐 Codex）：返回前展示该 app 的**全量** AX 树。
-    let result = await call("get_app_state", {
-      app_ref: appRef,
-      include_screenshot: false,
-      disable_diffing: true,
-      // 这棵树不展示给模型（下面 981 行那段注释说明为什么），所以它**不能**被算作
-      // 「模型看到过的树」。不标的后果（2026-09-15 探针实测）：索引位移校验拿当前树
-      // 跟当前树自比，必然一致，静默点错元素的保护完全失效。
-      tree_shown_to_model: false,
-    });
+    const probe = (ref) =>
+      call(
+        "get_app_state",
+        {
+          app_ref: ref,
+          include_screenshot: false,
+          disable_diffing: true,
+          tree_shown_to_model: false,
+        },
+        true,
+      );
+    let result = await probe(appRef);
     if (isAppNotFound(result) && objectRef === undefined) {
       // 只有字符串需要猜字段；对象形态是显式的，猜错的是调用方而不是我们。
       const alternate = alternateAppRef(target, windowId);
       if (alternate) {
         appRef = alternate;
         binding.appRef = alternate;
-        result = await call("get_app_state", {
-          app_ref: alternate,
-          include_screenshot: false,
-          disable_diffing: true,
-          tree_shown_to_model: false,
-        });
+        result = await probe(alternate);
       }
+    }
+    // 子树失败时 Helper 仍可确定唯一窗口。保留身份即可让调用方显式截图；
+    // 静默绑定时抓图会把跨 cell 的最新帧换成模型没看过的画面。
+    const customWindow = windowRefFromUnavailableTree(result, appRef);
+    if (customWindow) {
+      binding.appRef = customWindow;
+      return binding;
     }
     assertOk("get_app_state", result);
     const state = appStateOf("get_app_state", result);
@@ -1061,9 +1122,7 @@ export async function setupComputerUseRuntime({ globals }) {
       const requestedName = typeof appRef?.name === "string" ? appRef.name : undefined;
       const resolvedName = typeof state.app?.name === "string" ? state.app.name : undefined;
       const localizedAlias =
-        requestedName !== undefined &&
-        resolvedName !== undefined &&
-        requestedName !== resolvedName;
+        requestedName !== undefined && resolvedName !== undefined && requestedName !== resolvedName;
       const boundWindowId =
         typeof appRef?.window_id === "number"
           ? { window_id: appRef.window_id }
@@ -1096,6 +1155,12 @@ export async function setupComputerUseRuntime({ globals }) {
         { code: "STALE_STATE", details: { app: label, windowId: boundWindow } },
       );
     }
+    return binding;
+  };
+
+  const bindApp = async (target, windowId) => {
+    const binding = await resolveBinding(target, windowId);
+    const app = createTarget(ctx, binding);
     // getApp 不展示状态（2026-09-13）。它仍然做一次观察 —— 身份解析、窗口校验与索引解析
     // 基线都要它 —— 但不再把那棵树写进输出。
     //
@@ -1123,20 +1188,15 @@ export async function setupComputerUseRuntime({ globals }) {
     Object.defineProperty(app, "elements", {
       enumerable: false,
       value: async () => {
-        // 与 getScreenshot 同档的静默观察（见 createTarget 的 observe）：结果只回给 JS、
-        // 不 emit 任何东西，所以两条声明都必须给。
-        //
-        // Bug 原因（2026-09-16 评审）：这里过去两条都没给。
-        // 1. 漏 tree_shown_to_model=false ⇒ producer 默认按「模型看过」记账
-        //    （observation.ts 的 `treeShownToModel !== false`），索引位移台账被一棵模型
-        //    没看过的树覆盖，校验退化成当前树跟当前树自比，静默点错元素的保护失效。
-        // 2. 这次 capture 还把 Helper 的 diff 基线推到了这棵未展示的树上，而 binding.treeSeen
-        //    仍是 true ⇒ 下一次 getAXState 会拿到相对未展示树的增量，SKILL 承诺的
-        //    「diff 只相对本 cell 展示过的树」就成了假话。清 treeSeen 让它强制整树。
-        const fresh = appStateOf(
-          "get_app_state",
-          await call("get_app_state", { app_ref: appRef, tree_shown_to_model: false }),
-        );
+        // elements() 将完整编号表交给调用代码，后续元素动作必须绑定这次观察。
+        // 它不展示树文本，因此下一次 getAXState 仍需返回整棵树。
+        const result = await call("get_app_state", {
+          app_ref: binding.appRef,
+          tree_shown_to_model: true,
+          disable_diffing: true,
+        });
+        assertOk("get_app_state", result);
+        const fresh = appStateOf("get_app_state", result);
         binding.stateId = fresh.state_id;
         binding.elements = fresh.elements;
         binding.treeSeen = false;
@@ -1198,7 +1258,11 @@ export async function setupComputerUseRuntime({ globals }) {
     if (excluded.has(methodName)) continue;
     Object.defineProperty(computer, methodName, {
       enumerable: true,
-      value: async (args = {}) => unwrapEnvelope(await call(methodName, args)),
+      value: async (args = {}) => {
+        const result = await call(methodName, args);
+        if (isUndispatchedAppLookupFailure(methodName, result)) assertOk(methodName, result);
+        return unwrapEnvelope(result);
+      },
     });
   }
 

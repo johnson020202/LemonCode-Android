@@ -1,0 +1,9 @@
+{
+  "name": "@lcode/skill-creator-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Create, edit and iteratively test LCode skills, including trigger descriptions, supporting references and realistic positive and negative usage cases.",
+  "license": "MIT",
+  "author": "Lemon",
+  "type": "module"
+}

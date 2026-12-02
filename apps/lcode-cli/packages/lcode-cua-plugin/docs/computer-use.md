@@ -5,7 +5,6 @@ Fetch this reference on demand with
 the resident Computer Use skill, so read it only when you need an argument shape or
 a response field that page does not give.
 
-
 Control native apps on the user's computer by reading or operating UI. Prefer a
 purpose-built skill, connector, API or CLI when one can complete the task.
 
@@ -34,7 +33,7 @@ const root =
 const { join } = await import("node:path");
 const { pathToFileURL } = await import("node:url");
 const { setupComputerUseRuntime } = await import(
-  pathToFileURL(join(root, "scripts", "computer-use-client.mjs")).href,
+  pathToFileURL(join(root, "scripts", "computer-use-client.mjs")).href
 );
 await setupComputerUseRuntime({ globals: globalThis });
 
@@ -58,7 +57,7 @@ type Strategy = "auto" | "a11y" | "event";
 type ClickOptions = {
   mouseButton?: MouseButton;
   clickCount?: number;
-  modifiers?: string;   // "cmd+shift"; macOS cmd, Linux/Windows ctrl
+  modifiers?: string; // "cmd+shift"; macOS cmd, Linux/Windows ctrl
   strategy?: Strategy;
 };
 type SelectTextOptions = { prefix?: string; suffix?: string; selectionType?: SelectionType };
@@ -85,8 +84,12 @@ interface Target {
   click(target: number | Vec2, options?: ClickOptions): Promise<void>;
   drag(from: number | Vec2, to: number | Vec2, options?: DragOptions): Promise<void>;
   pressKey(key: string, options?: PressKeyOptions): Promise<void>;
-  scroll(target: number | Vec2, direction: Direction, pages?: number,
-         options?: ScrollOptions): Promise<void>;
+  scroll(
+    target: number | Vec2,
+    direction: Direction,
+    pages?: number,
+    options?: ScrollOptions,
+  ): Promise<void>;
   selectText(elementIndex: number, text: string, options?: SelectTextOptions): Promise<void>;
   setValue(elementIndex: number, value: string): Promise<void>;
   typeText(text: string): Promise<void>;
@@ -138,10 +141,8 @@ API above; reach for a tool only for what the API does not express.
 ## Tool arguments
 
 Every tool takes **one** arguments object; the names below are its keys, not
-positional parameters. Arguments are validated strictly — an undeclared key is
-refused with `unrecognized_keys`, and a missing required key reports
-`expected object, received undefined` for that field — so do not invent options
-and do not flatten a nested value into the top level:
+positional parameters. The Helper rejects unknown keys and reports missing or
+malformed required objects. Keep `app_ref` nested:
 
 ```js
 // right
@@ -149,7 +150,7 @@ await agent.computerUse.computer.get_app_state({
   app_ref: { bundle_id: "com.apple.Notes" },
   include_screenshot: true,
 });
-// wrong: `app_ref` is missing, so the union for it reports "received undefined"
+// wrong: `app_ref` is missing
 await agent.computerUse.computer.get_app_state({
   bundle_id: "com.apple.Notes",
   include_screenshot: true,
@@ -178,20 +179,29 @@ request_access({capabilities?})
 stop_computer_control({reason?})
 ```
 
-- `app_ref` — `{name: "Notes"}` for a display name, `{bundle_id:
-  "com.apple.Notes"}` for an identifier, or `{pid: 1234}`. Add `window_id` to
-  bind a single window. A bare string is read as a **bundle id**, never as a
-  display name. On Windows a display name is the name the OS lists (the
-  Start-menu name), not a window title.
+- `app_ref` — `{ name: "Notes" }` for a display name,
+  `{ bundle_id: "com.apple.Notes" }` for an identifier, or `{ pid: 1234 }`.
+  Add `window_id` to bind a single window. Low-level methods require an object.
+  When the app is already open, call `list_apps({})`, then pass a PID from that
+  inventory to `list_windows({ app_ref: { pid } })`. The Windows Helper can
+  also look up an explicit PID directly in the UI Automation tree. A platform
+  process listing alone cannot confirm that the Helper can observe its window.
+- A pre-dispatch `app_not_found` or `invalid_request` from `list_windows` or
+  `get_app_state` throws `ComputerUseError`. Its `code`, `dispatchStatus` and
+  `actionSent` distinguish failed lookup from a possibly dispatched operation.
+  Refresh the inventory after a stale reference and correct invalid parameters
+  before calling again.
 - A Windows app may expose a localized window title and a different process/Start
   Apps name. When the live title is unique, the Helper binds that app before
-  attempting a launch. Apps that expose only a custom-rendered surface may return
-  a sparse accessibility tree; request `include_screenshot: true` and use the
-  current raster coordinate path when no target element is available. This is a
-  rendering limitation, not a private producer dependency or a Computer Use+  unavailable state.
+  attempting a launch.
+- A custom-rendered window may have an incomplete accessibility tree. If the
+  Helper identifies its process and window, `getApp` can bind that window.
+  Call `app.getAXStateAndScreenshot()` to see its pixels and use the coordinates
+  of that image. Binding alone leaves the session's last screenshot intact.
+
 - `target` — `{type: "element", index}` for an accessibility element, or
   `{type: "coordinate", x, y}` for a raster pixel, optionally with `frame_id`. An
-  element index addresses the most recent observation of that app, so pass
+  element index addresses the last tree exposed to the caller for that window, so pass
   `app_ref` with the action to say which app it belongs to. A `frame_id` names one
   exact raster; omit it and the coordinate binds the session's most recent
   actionable raster. The bound API supplies one when this cell took a raster and
@@ -202,9 +212,10 @@ stop_computer_control({reason?})
   without it selects the whole value.
 - `strategy` — `auto | a11y | event`. `auto` prefers accessibility and falls back
   to synthetic events; the other two force one path. `event` sends global input and
-  requires the target app (and `window_id`, when given) to be frontmost already —
-  it never activates anything, so on a background app it is refused with
-  `FOREGROUND_REQUIRED` and nothing is sent. Target an element instead.
+  requires the resolved target window to be frontmost. The Helper focuses that
+  exact window once when needed, then rechecks identity, focus and geometry before
+  sending input. Failure returns `FOREGROUND_REQUIRED` or `STALE_STATE` without
+  sending input; it does not switch windows or repeat the attempt.
 - `return_state` — `compact | full | none` (default `none`). Returns the app state
   in the same call, saving a separate observation. The bound API does its own
   observing, so this only matters when you call a tool directly.
@@ -212,7 +223,6 @@ stop_computer_control({reason?})
   `"cmd+shift"`.
 - `repeat` — how many times `key` re-sends the chord. Use it instead of a loop of
   `pressKey` calls.
-
 
 ## Tool results
 
@@ -239,13 +249,13 @@ So branch on the shape instead of assuming one:
 const wins = await agent.computerUse.computer.list_windows({
   app_ref: { name: "Notes" },
 });
-nodeRepl.write(`windows: ${JSON.stringify(wins)}`);       // parsed payload
+nodeRepl.write(`windows: ${JSON.stringify(wins)}`); // parsed payload
 
 const shot = await agent.computerUse.computer.get_app_state({
   app_ref: { name: "Notes" },
   include_screenshot: true,
 });
-const image = shot.content.find((block) => block.type === "image");  // envelope
+const image = shot.content.find((block) => block.type === "image"); // envelope
 ```
 
 Never pass a whole envelope to `nodeRepl.write` or `JSON.stringify`: the image
@@ -314,12 +324,11 @@ So when an action fails unexpectedly, or the tree reads like a different part of
 the app, check the observation's `window` block first: a modal dialog appears
 there as the captured window. Read its contents, then decide. Dismiss it only
 when it is not the intended target — press Escape, or use the dialog's own cancel
-control — and observe again afterwards. When the dialog *is* the task, act on it.
+control — and observe again afterwards. When the dialog _is_ the task, act on it.
 Judging "my previous action worked" from a tree that turns out to be the dialog's
 is the specific mistake this section exists to prevent: the element you were
 looking for is absent because you are reading a different window, not because
 the action removed it.
-
 
 ## Workflow
 
@@ -384,10 +393,11 @@ when they do not. The fields you act on:
   `STRUCTURED_STATE_UNAVAILABLE`, `INTERNAL`.
 - `actionSent` — whether the action may already have reached the app. Retry a
   non-idempotent action only when this is `false`; otherwise observe first.
-- `FOREGROUND_REQUIRED` comes only from `strategy: "event"` (and from `paste` on a
-  background app). On macOS nothing in this surface can bring an app forward, so do
-  not retry it and do not look for an activation call: switch to an element target,
-  `setValue`, or an accessibility action, which all work on a background app.
+- `FOREGROUND_REQUIRED` means event input could not establish the bound window's
+  foreground state. Do not loop over focus/input; prefer a compatible semantic
+  action or ask the user to select the target window. `STALE_STATE` after focus
+  requires a new observation. Keep an explicit `window_id` for apps with sibling
+  windows; an old reference is not permission to choose a different window.
 - `retry` — `"reobserve"`, `"retry"` or `"never"`.
 
 ```js
@@ -395,11 +405,11 @@ try {
   await app.performSecondaryAction(7, "Show Menu");
 } catch (e) {
   if (e.code === "ACTION_UNAVAILABLE") {
-    await app.getAXState({ disableDiffing: true });   // the tree lists each element's actions
+    await app.getAXState({ disableDiffing: true }); // the tree lists each element's actions
   } else if (e.code === "CONTROLLER_BUSY") {
     nodeRepl.write(`another LCode Computer Use session owns control: ${e.details.owner}`);
   } else if (e.actionSent) {
-    await app.getAXState();                            // may already have landed; look first
+    await app.getAXState(); // may already have landed; look first
   } else throw e;
 }
 ```
@@ -437,7 +447,8 @@ technology after an access refusal.
   depending on where the user left the mouse. The next observation says so with
   `[effect_evidence unchanged]`; when it does, **do not repeat the coordinate** —
   act on an element index, or drive the app from the keyboard (arrow keys,
-  shortcuts, or a value typed into a field), which lands on a background app.
+  shortcuts, or a value typed into a field). Event keyboard input also requires
+  the checked target window to be foreground.
 - The tree always lists each element's `actions`. `performSecondaryAction` accepts
   only an action the element advertises — do not guess one.
 - `selectText` locates text inside an editable element. Use `prefix`/`suffix` to
@@ -459,10 +470,9 @@ technology after an access refusal.
   dotted, space-free string as `bundle_id` and anything else as `name`, and
   retries with the other field once if the app is not found, so either form
   works. There is no path form: `app_ref` has no path field.
-  Nothing here fronts a window or takes the user's focus, except on Windows:
-  launching a non-packaged app takes focus, and `include_screenshot=true` on a
-  minimized window restores it. A minimized window's tree stays fully usable, so
-  keep the default unless you need pixels.
+  Observation and semantic actions do not automatically focus a window. Event
+  input, launching and restoring a window can affect focus; prefer semantic actions
+  when available and request screenshots only when needed.
 - Observations wait an appropriate amount of time before capturing. Do **not**
   pause or delay (no `setTimeout`) before getting UI state; rely on that wait.
 - When the state does not show what you expected, observe once more before trying

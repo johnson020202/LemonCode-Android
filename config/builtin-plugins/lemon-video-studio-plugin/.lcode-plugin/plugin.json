@@ -1,0 +1,9 @@
+{
+  "name": "lemon-video-studio",
+  "version": "0.1.1",
+  "description": "Creator toolkit for inspecting, trimming, assembling and rendering short videos from workspace media.",
+  "author": { "name": "Lemon" },
+  "license": "Apache-2.0",
+  "commands": "commands",
+  "skills": "skills"
+}

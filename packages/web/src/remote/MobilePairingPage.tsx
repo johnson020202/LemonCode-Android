@@ -118,6 +118,13 @@ const FAILURE_COPY: Record<PairingFailureKey, Record<PairingLocale, string>> = {
 };
 
 function resolvePairingLocale(): PairingLocale {
+  if (
+    typeof window !== "undefined" &&
+    typeof (window as Window & { lemonAndroid?: { postMessage?: unknown } }).lemonAndroid
+      ?.postMessage === "function"
+  ) {
+    return "zh-CN";
+  }
   return /^zh\b/i.test(navigator.language) ? "zh-CN" : "en-US";
 }
 

@@ -1,0 +1,11 @@
+{
+  "name": "skill-creator",
+  "version": "0.1.0",
+  "description": "Create, edit and iteratively test LCode skills, including trigger descriptions, supporting references and realistic positive and negative usage cases.",
+  "author": {
+    "name": "Lemon"
+  },
+  "license": "MIT",
+  "commands": "commands",
+  "skills": "skills"
+}

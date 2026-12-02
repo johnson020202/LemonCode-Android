@@ -354,6 +354,12 @@ export function LCodeIntlProvider({
     [setLocalePreference],
   );
 
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = locale;
+    }
+  }, [locale]);
+
   const intl = useMemo(() => createIntl(locale), [locale]);
 
   const value = useMemo<IntlContextValue>(

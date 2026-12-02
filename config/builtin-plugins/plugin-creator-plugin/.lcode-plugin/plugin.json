@@ -1,0 +1,11 @@
+{
+  "name": "plugin-creator",
+  "version": "0.1.0",
+  "description": "Create, implement, validate and iterate LCode plugins and their local development marketplace, then install or update them within the user's authorized scope.",
+  "author": {
+    "name": "Lemon"
+  },
+  "license": "MIT",
+  "commands": "commands",
+  "skills": "skills"
+}

@@ -4,7 +4,7 @@ LemonCode 的 Android 客户端：**独立运行**为主，APK 内含 Node 运�
 
 ## 下载
 
-**最新版本：** [Releases](https://github.com/johnson020202/LemonCode-Android/releases) → `LemonCode-android-*-arm64.apk`（当前版本 3.17.28）
+**最新版本：** [Releases](https://github.com/johnson020202/LemonCode-Android/releases) → `LemonCode-android-*-arm64.apk`（当前对齐上游 LCode 5.4.6）
 
 - 仅 arm64（几乎所有现代安卓手机），Android 8.0 及以上。
 - 用固定密钥签名，后续版本可直接覆盖升级；卸载会清除本机会话数据。
@@ -22,7 +22,7 @@ LemonCode 的 Android 客户端：**独立运行**为主，APK 内含 Node 运�
 
 ## 版本能力与支持
 
-已实现：本机运行时、Agent 会话、终端、文件读写、Git、MCP/插件配置、共享 UI、SAF 文件上传、扫码远程控制（MIRROR 端到端验证通过）、会话同步（COPY 端到端验证通过）、Xiaomi 焦点通知 / Android 16 Live Updates 任务进度、应用内检查更新。
+已实现：本机运行时、Agent 会话、终端、文件读写、Git、MCP/插件配置（含 v5.4.6 官方内置插件与 DeepSeek v4.1 / Z.ai / OpenAI / Anthropic 最新模型规则）、供应商批量导入与配置自动备份恢复、存储空间分类统计与安全清理、使用统计看板、常用提示词库、冷启动过渡动画、共享 UI、SAF 文件上传、扫码远程控制（MIRROR 端到端验证通过）、会话同步（COPY 端到端验证通过）、Xiaomi 焦点通知 / Android 16 Live Updates 任务进度、应用内检查更新。
 
 **未实现**（不伪装为可用）：
 - 文件下载与保存

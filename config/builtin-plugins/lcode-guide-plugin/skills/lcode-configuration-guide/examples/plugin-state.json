@@ -1,0 +1,9 @@
+{
+  "plugins": {
+    "enabled": true,
+    "enabledPlugins": {
+      "lcode-guide@lcode-plugins-official": true
+    },
+    "options": {}
+  }
+}

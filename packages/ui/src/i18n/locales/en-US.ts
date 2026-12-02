@@ -2217,6 +2217,18 @@ const enUS: Record<string, string> = {
   "settings.usageTitle": "Usage stats",
   "settings.usageDescription":
     "Review rough activity and model usage aggregated from local sessions.",
+  "settings.storageTitle": "Storage",
+  "settings.storageDescription":
+    "Inspect local data directory usage and safely clean logs or caches by category.",
+  "chat.toolbar.prompts.label": "Prompts",
+  "chat.toolbar.prompts.title": "Prompt library",
+  "chat.toolbar.prompts.add": "Add prompt",
+  "chat.toolbar.prompts.titlePlaceholder": "Title (e.g. Code review)",
+  "chat.toolbar.prompts.contentPlaceholder": "Enter prompt content to insert…",
+  "chat.toolbar.prompts.save": "Save",
+  "chat.toolbar.prompts.cancel": "Cancel",
+  "chat.toolbar.prompts.delete": "Delete",
+  "chat.toolbar.prompts.empty": "No custom prompts yet",
   "resourceManager.storage.summaryTotal": "Total used by LCode",
   "resourceManager.storage.scanning": "Calculating…",
   "resourceManager.storage.lastScanned": "Last calculated {time}",
@@ -3835,6 +3847,12 @@ const enUS: Record<string, string> = {
   "settings.modelProvider.presetEmpty": "Not synced yet. Complete OAuth login first.",
   "settings.modelProvider.customTitle": "Custom providers",
   "settings.modelProvider.refresh": "Refresh",
+  "settings.modelProvider.restoreBackup": "Restore backup",
+  "settings.modelProvider.restoreBackupConfirmTitle": "Restore previous provider backup?",
+  "settings.modelProvider.restoreBackupConfirmDescription":
+    "This restores your personal provider config from the automatic pre-edit backup ({count} providers). Your current config remains backed up for undo.",
+  "settings.modelProvider.restoreBackupSuccess": "Provider backup restored",
+  "settings.modelProvider.restoreBackupFailed": "Failed to restore provider backup: {reason}",
   "settings.modelProvider.loadTimeout":
     "Loading model providers timed out because the local runtime did not respond. The page keeps retrying automatically, or you can press Retry.",
   "settings.modelProvider.reorderProvider": "Drag to reorder provider",

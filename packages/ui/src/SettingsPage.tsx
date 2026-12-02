@@ -74,6 +74,7 @@ import { RemoteControlSettingsSection } from "@/settings/RemoteControlSettingsSe
 import { ShortcutSettingsSection } from "@/settings/ShortcutSettingsSection.js";
 import { MigrationSection } from "@/settings/MigrationSection.js";
 import { GitBackupSection } from "@/settings/GitBackupSection.js";
+import { StorageSettingsSection } from "@/settings/StorageSettingsSection.js";
 import { SETTINGS_FRAME_CONTENT_CLASSNAME } from "@/settings/SettingsPageParts.js";
 import {
   SettingsBreadcrumbProvider,
@@ -1959,6 +1960,8 @@ export function SettingsPage({
                             remoteSessionId={activeWorkspaceTab?.remoteSessionId}
                             remoteTarget={activeWorkspaceTab?.remoteTarget}
                           />
+                        ) : activeSection === "storage" ? (
+                          <StorageSettingsSection active={activeSection === "storage"} />
                         ) : null}
                       </div>
                     </div>
