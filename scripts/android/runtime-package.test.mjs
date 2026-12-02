@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { BINARIES, buildAndroidRuntime } from "./build-runtime-package.mjs";
-import { packageRuntimeForApk } from "./package-runtime.mjs";
+import {
+  CLI_BUILTIN_PLUGINS,
+  EXTRA_BUILTIN_PLUGINS,
+  packageRuntimeForApk,
+} from "./package-runtime.mjs";
 
 async function put(root, path, contents = "fixture\n") {
   const target = join(root, path);
@@ -25,9 +29,10 @@ async function termuxFixture() {
 
 async function packagingFixture() {
   const root = await mkdtemp(join(tmpdir(), "lemon-android-packaging-"));
+  for (const name of BINARIES) {
+    await put(root, `.android-tools/android-runtime/usr/bin/${name}`, name);
+  }
   for (const path of [
-    ".android-tools/android-runtime/usr/bin/node",
-    ".android-tools/android-runtime/usr/bin/bash",
     ".android-tools/android-runtime/usr/lib/libnode.so",
     ".android-tools/android-runtime/usr/etc/tls/cert.pem",
     ".android-tools/android-runtime/usr/libexec/rmt",
@@ -35,14 +40,8 @@ async function packagingFixture() {
     ".android-tools/runtime-bundle/lcode-builtin.json",
     "apps/lcode-cli/packages/cli/dist/lcode.cjs",
     "apps/android/app/src/main/assets/www/index.html",
-    "apps/lcode-cli/packages/node-repl-host/index.js",
-    "apps/lcode-cli/packages/browser-use-plugin/index.js",
-    "apps/lcode-cli/packages/lemon-workflow-plugin/index.js",
-    "apps/lcode-cli/packages/lcode-cua-plugin/index.js",
-    "config/builtin-plugins/lcode-guide-plugin/index.js",
-    "config/builtin-plugins/plugin-creator-plugin/index.js",
-    "config/builtin-plugins/skill-creator-plugin/index.js",
-    "config/builtin-plugins/lemon-video-studio-plugin/index.js",
+    ...CLI_BUILTIN_PLUGINS.map((name) => `apps/lcode-cli/packages/${name}/index.js`),
+    ...EXTRA_BUILTIN_PLUGINS.map((name) => `config/builtin-plugins/${name}/index.js`),
   ]) {
     await put(root, path);
   }
@@ -101,6 +100,31 @@ test("packages a complete runtime and records a concrete nodePath", async () => 
   }
 });
 
+test("failed packaging preserves existing jniLibs and assets/runtime untouched", async () => {
+  const root = await packagingFixture();
+  try {
+    const first = await packageRuntimeForApk({ root });
+    const manifestPath = join(
+      root,
+      "apps/android/app/src/main/assets/runtime/runtime-manifest.json",
+    );
+    const beforeManifest = await readFile(manifestPath, "utf8");
+    await rm(join(root, "config/builtin-plugins/lcode-guide-plugin"), {
+      recursive: true,
+      force: true,
+    });
+    await assert.rejects(
+      packageRuntimeForApk({ root }),
+      /Missing required Android packaging input/u,
+    );
+    const afterManifest = await readFile(manifestPath, "utf8");
+    assert.equal(afterManifest, beforeManifest);
+    assert.equal(JSON.parse(afterManifest).payloadSha256, first.payloadSha256);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 for (const [label, path] of [
   ["lib directory", ".android-tools/android-runtime/usr/lib"],
   ["etc directory", ".android-tools/android-runtime/usr/etc"],
@@ -111,6 +135,8 @@ for (const [label, path] of [
   ["shared web directory", "apps/android/app/src/main/assets/www"],
   ["shared web entry", "apps/android/app/src/main/assets/www/index.html"],
   ["node binary", ".android-tools/android-runtime/usr/bin/node"],
+  ["required tool binary", ".android-tools/android-runtime/usr/bin/git"],
+  ["builtin plugin directory", "apps/lcode-cli/packages/lemon-workflow-plugin"],
 ]) {
   test(`fails closed when packaging input ${label} is missing`, async () => {
     const root = await packagingFixture();

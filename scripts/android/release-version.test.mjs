@@ -81,6 +81,9 @@ test("three-part and four-part tag codes increase monotonically", async () => {
 for (const tag of [
   "android-v5.4",
   "android-v5.4.x",
+  "android-v5.4.6.0",
+  "android-v05.4.6",
+  "android-v5.04.6",
   "android-v5.4.6.1.2",
   "android-v5.100.0",
   "android-v5.4.100",

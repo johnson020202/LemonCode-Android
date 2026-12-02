@@ -35,7 +35,14 @@ test("release workflow signs with repository secrets and never falls back to a d
   const workflow = await readFile(resolve(root, ".github/workflows/android-release.yml"), "utf8");
   assert.ok(workflow.includes("secrets.ANDROID_KEYSTORE_BASE64"));
   assert.ok(workflow.includes("assembleRelease"));
-  assert.match(workflow, /CN=Android Debug/u); // 断言显式拒绝 debug 证书
+  // 必须显式 if grep ... exit 1，不能依赖 set -e 下被忽略的 ! grep。
+  assert.match(workflow, /if grep -qi "CN=Android Debug"[\s\S]{0,120}exit 1/u);
+  assert.doesNotMatch(workflow, /!\s*grep[^\n]*CN=Android Debug/u);
+  // 版本名不得直接插入 run: shell 源码，必须通过 env 传入。
+  assert.doesNotMatch(
+    workflow,
+    /LemonCode-android-\$\{\{\s*steps\.v\.outputs\.name\s*\}\}-plus-arm64/u,
+  );
   assert.ok(workflow.includes("gh release create"));
   // 创建 Release 需要 job 级 contents: write；顶层仍保持只读。
   assert.match(

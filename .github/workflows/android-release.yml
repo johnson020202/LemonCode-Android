@@ -8,13 +8,13 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "版本名，例如 0.1.0"
+        description: "版本名，例如 5.4.7"
         required: true
-        default: "0.1.0"
+        default: "5.4.7"
       version_code:
-        description: "递增的 versionCode"
+        description: "递增的 versionCode（须高于当前已发布版本）"
         required: true
-        default: "1"
+        default: "5040700"
       publish_release:
         description: "同时创建 GitHub Release"
         type: boolean
@@ -68,24 +68,31 @@ jobs:
         run: |
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             name="${GITHUB_REF_NAME#android-v}"
-            # 不能简单去掉点："0.1.7" -> "017" 前导零不合法，Gradle 会拒绝。
-            # minor/patch/hotfix 按 100 进制编码，支持 major.minor.patch.hotfix 并保持字典序单调：
-            # 5.4.6.1 -> 5040601，高于当前默认 versionCode 50408。
-            code="$(printf '%s' "$name" | awk -F. '
-              NF < 3 || NF > 4 { exit 1 }
-              {
-                for (i = 1; i <= NF; i++) {
-                  if ($i !~ /^[0-9]+$/ || ($i + 0) > (i == 1 ? 2100 : 99)) exit 1
-                }
-                major = $1 + 0; minor = $2 + 0; patch = $3 + 0;
-                hotfix = (NF == 4 ? $4 + 0 : 0);
-                print major * 1000000 + minor * 10000 + patch * 100 + hotfix
-              }')" || {
-              echo "Invalid Android release version '$name'; expected major.minor.patch[.hotfix] with minor/patch/hotfix below 100" >&2
-              exit 1
-            }
           else
             name="${INPUT_NAME}"
+          fi
+          # 仅接受规范的 major.minor.patch[.hotfix]：禁止前导零（如 05.4.6）与碰撞的第四段 0（5.4.6.0）。
+          # minor/patch/hotfix 按 100 进制编码，保证单调递增：5.4.6.1 -> 5040601，5.4.7 -> 5040700。
+          derived_code="$(printf '%s' "$name" | awk -F. '
+            NF < 3 || NF > 4 { exit 1 }
+            {
+              for (i = 1; i <= NF; i++) {
+                if ($i !~ /^(0|[1-9][0-9]*)$/) exit 1
+                if (($i + 0) > (i == 1 ? 2100 : 99)) exit 1
+              }
+              if (NF == 4 && ($4 + 0) == 0) exit 1
+              major = $1 + 0; minor = $2 + 0; patch = $3 + 0;
+              hotfix = (NF == 4 ? $4 + 0 : 0);
+              code = major * 1000000 + minor * 10000 + patch * 100 + hotfix
+              if (code <= 0 || code > 2100000000) exit 1
+              print code
+            }')" || {
+            echo "Invalid Android release version '$name'; expected major.minor.patch[.hotfix] without leading zeros or .0 hotfix" >&2
+            exit 1
+          }
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            code="$derived_code"
+          else
             code="${INPUT_CODE}"
           fi
           test -n "$name" && test -n "$code"
@@ -97,6 +104,10 @@ jobs:
           esac
           if [ "$code" -gt 2100000000 ]; then
             echo "Resolved versionCode '$code' exceeds Android's 2100000000 limit" >&2
+            exit 1
+          fi
+          if [ "${GITHUB_REF_TYPE}" != "tag" ] && [ "$code" -le 50408 ]; then
+            echo "Manual versionCode '$code' must exceed the previously published 50408" >&2
             exit 1
           fi
           printf 'name=%s\ncode=%s\n' "$name" "$code" >> "$GITHUB_OUTPUT"
@@ -131,6 +142,7 @@ jobs:
         run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleRelease
       - name: Verify signed APK
         env:
+          VERSION_NAME: ${{ steps.v.outputs.name }}
           EXPECTED_VERSION_NAME: ${{ steps.v.outputs.name }}
           EXPECTED_VERSION_CODE: ${{ steps.v.outputs.code }}
         run: |
@@ -142,7 +154,10 @@ jobs:
           apksigner_bin="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)"
           test -x "$apksigner_bin"
           "$apksigner_bin" verify --print-certs "$apk" | tee "$RUNNER_TEMP/certs.txt"
-          ! grep -qi "CN=Android Debug" "$RUNNER_TEMP/certs.txt"
+          if grep -qi "CN=Android Debug" "$RUNNER_TEMP/certs.txt"; then
+            echo "Refusing to publish debug-signed APK" >&2
+            exit 1
+          fi
           aapt_bin="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/aapt 2>/dev/null | sort -V | tail -1)"
           test -x "$aapt_bin"
           badging="$("$aapt_bin" dump badging "$apk")"
@@ -152,8 +167,9 @@ jobs:
             echo "APK version mismatch: expected $EXPECTED_VERSION_NAME/$EXPECTED_VERSION_CODE, got $actual_name/$actual_code" >&2
             exit 1
           fi
-          cp "$apk" "LemonCode-android-${{ steps.v.outputs.name }}-plus-arm64.apk"
-          sha256sum "LemonCode-android-${{ steps.v.outputs.name }}-plus-arm64.apk" > "LemonCode-android-${{ steps.v.outputs.name }}-plus-arm64.apk.sha256"
+          artifact_apk="LemonCode-android-${VERSION_NAME}-plus-arm64.apk"
+          cp "$apk" "$artifact_apk"
+          sha256sum "$artifact_apk" > "${artifact_apk}.sha256"
       - uses: actions/upload-artifact@v7
         with:
           name: LemonCode-android-${{ steps.v.outputs.name }}-plus
@@ -166,11 +182,13 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/android-v') || inputs.publish_release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ steps.v.outputs.name }}
         run: |
-          tag="android-v${{ steps.v.outputs.name }}"
+          tag="android-v${VERSION_NAME}"
+          artifact_apk="LemonCode-android-${VERSION_NAME}-plus-arm64.apk"
           gh release create "$tag" \
-            "LemonCode-android-${{ steps.v.outputs.name }}-plus-arm64.apk" \
-            "LemonCode-android-${{ steps.v.outputs.name }}-plus-arm64.apk.sha256" \
+            "$artifact_apk" \
+            "${artifact_apk}.sha256" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "LemonCode Android Plus ${{ steps.v.outputs.name }}" \
+            --title "LemonCode Android Plus ${VERSION_NAME}" \
             --notes "共存优化版（vin.lemon.android.plus）：可与原版 LemonCode 同时安装并独立运行。APK 内置 Node 运行时、本地服务端、Agent 与共享界面，不依赖电脑。仅支持 arm64（Android 8.0+）。"

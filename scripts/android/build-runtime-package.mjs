@@ -4,67 +4,12 @@
 import { createHash } from "node:crypto";
 import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
+import { BINARIES } from "./fetch-runtime.mjs";
 
 const repoRoot = resolve(import.meta.dirname, "../..");
 
-// 命令白名单：上游终端/Agent/工具链需要的可执行入口。
-export const BINARIES = [
-  "node",
-  "bash",
-  "sh",
-  "dash",
-  "git",
-  "git-receive-pack",
-  "git-upload-pack",
-  "git-upload-archive",
-  "rg",
-  "bfs",
-  "sed",
-  "grep",
-  "tar",
-  "gzip",
-  "bzip2",
-  "xz",
-  "zstd",
-  "ls",
-  "cat",
-  "cp",
-  "mv",
-  "rm",
-  "mkdir",
-  "ln",
-  "chmod",
-  "env",
-  "readlink",
-  "realpath",
-  "dirname",
-  "basename",
-  "head",
-  "tail",
-  "wc",
-  "sort",
-  "uniq",
-  "cut",
-  "tr",
-  "find",
-  "which",
-  "test",
-  "expr",
-  "sleep",
-  "date",
-  "id",
-  "uname",
-  "printf",
-  "tee",
-  "touch",
-  "stat",
-  "du",
-  "df",
-  "ps",
-  "kill",
-  "mktemp",
-  "diff",
-];
+// 保持现有导入路径兼容；唯一清单由 fetch-runtime.mjs 持有。
+export { BINARIES };
 // 动态库：整目录保留，缺失任一 .so 都会让 node/git 在启动时失败。
 const LIB_DIRS = ["lib"];
 // etc 携带 CA 证书与 OpenSSL 配置；缺少它 Node 无法进行任何 HTTPS 请求。

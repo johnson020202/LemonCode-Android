@@ -57,6 +57,14 @@ MIRROR 导航
 - 不使用页面缩放规避 Web 越界；共享 UI 修改同时保持桌面布局与主题不变。
 - 构建脚本不得吞掉核心输入缺失错误；APK 实际版本必须与发布 tag/输入一致。
 
+## 构建与发布门禁
+
+1. **运行时工具单一清单**：`fetch-runtime.mjs` 的包集合与 `build-runtime-package.mjs` 的必需二进制集合必须来自同一份真实 Termux 包清单。每个二进制都能由已抓取包提供，所有非 Android 系统动态库都能由已抓取包闭合；stable 源不存在的可选工具（如 `bfs`）不得列为必需。`verify-apk.mjs` 必须复用同一二进制集合。
+2. **打包失败不破坏旧产物**：`package-runtime.mjs` 在删除或替换任何旧输出前，预检全部必需二进制、运行时目录、服务端/Agent/Web 输入和全部内置插件目录。新 `jniLibs` 与 `assets/runtime` 先写同文件系统临时目录，payload 与 manifest 全部成功后再替换；替换失败回滚，旧合法产物保持可构建。
+3. **调试证书显式拒绝**：Release workflow 检出 `CN=Android Debug` 时必须执行 `exit 1`，不能依赖 `set -e` 对 `! grep` 的语义。
+4. **版本编码无歧义**：tag 版本名匹配 `major.minor.patch[.hotfix]`，每段仅接受 `0` 或非零开头的十进制；第四段若存在必须大于 0。`5.4.6`、`5.4.6.0`、`05.4.6` 等碰撞或非规范输入必须拒绝。手动默认版本必须高于仓库当前默认版本，且手动 `versionCode` 必须高于最新已发布版本。
+5. **版本名不作为 shell 源码插入**：`workflow_dispatch.version_name` 与解析后的版本名只能经 `env` 传入 `run:`，脚本引用 `"$VERSION_NAME"`；不得把 `${{ inputs.version_name }}` 或 `${{ steps.v.outputs.name }}` 直接插入 shell 脚本。
+
 ## 验收
 
 1. `AndroidRuntime` 符号链接删除单测：链接目标内容保留，链接本身被删除。
