@@ -250,7 +250,7 @@ export function ModelRowInput({
         <div
           data-no-model-drag="true"
           data-model-id-scroll="true"
-          className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain touch-pan-x whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:overflow-hidden"
+          className="w-full min-w-0 overflow-x-auto overscroll-x-contain touch-pan-x whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:w-auto md:flex-1 md:overflow-hidden"
         >
           <span
             data-testid={inputTestId}

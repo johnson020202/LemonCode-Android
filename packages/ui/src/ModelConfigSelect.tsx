@@ -84,8 +84,38 @@ export interface ModelSelectFooterAction {
 }
 
 const EMPTY_MODEL_SELECT_FOOTER_ACTIONS: readonly ModelSelectFooterAction[] = [];
+const NARROW_VIEWPORT_MEDIA_QUERY = "(max-width: 639px)";
 export const MODEL_CONFIG_SELECT_BADGE_CLASS_NAME =
   "shrink-0 rounded-full bg-surface px-1 py-px text-ui-xs font-medium leading-normal text-foreground-subtle";
+
+function useIsNarrowViewport(override?: boolean): boolean {
+  const [matches, setMatches] = useState<boolean>(() => {
+    if (override !== undefined) {
+      return override;
+    }
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return false;
+    }
+    return window.matchMedia(NARROW_VIEWPORT_MEDIA_QUERY).matches;
+  });
+
+  useEffect(() => {
+    if (override !== undefined) {
+      setMatches(override);
+      return;
+    }
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const media = window.matchMedia(NARROW_VIEWPORT_MEDIA_QUERY);
+    setMatches(media.matches);
+    const onChange = (event: MediaQueryListEvent) => setMatches(event.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, [override]);
+
+  return override ?? matches;
+}
 
 function shouldShowModelProviderLevel(modelGroups: readonly ModelSelectGroup[]): boolean {
   return modelGroups.length > 0;
@@ -181,6 +211,8 @@ interface ModelConfigSelectProps {
   leadingItems?: readonly ModelSelectGroupItem[];
   /** 触发器里标签之后的小徽标（如「会话模型」「不可用」）；缺省即无。 */
   triggerBadge?: ReactNode;
+  /** 测试或窄屏容器覆盖：强制把二级供应商菜单内联折叠展开，避免右侧子菜单挤压模型名。 */
+  forceAccordionGroups?: boolean;
 }
 
 export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
@@ -224,9 +256,12 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
   contentAlign = "start",
   leadingItems,
   triggerBadge,
+  forceAccordionGroups,
 }: ModelConfigSelectProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const open = controlledOpen ?? uncontrolledOpen;
+  const useInlineAccordionGroups = useIsNarrowViewport(forceAccordionGroups);
+  const [expandedGroupKeys, setExpandedGroupKeys] = useState<ReadonlySet<string>>(() => new Set());
   const lastOpenRequestKeyRef = useRef(openRequestKey);
   const hasSelectableModel = modelGroups.length > 0;
   // 闲时任务白名单只有一层模型值；只要存在 group 就强制展示 provider 层的话，
@@ -255,6 +290,41 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
     },
     [controlledOpen, onOpenChange],
   );
+
+  useEffect(() => {
+    if (!open || !useInlineAccordionGroups) {
+      return;
+    }
+    const selectedGroup = modelGroups.find(
+      (group) => !group.directItems && isModelSelectGroupSelected(group, normalizedValue),
+    );
+    const defaultGroup =
+      selectedGroup ?? modelGroups.find((group) => !group.directItems && group.items.length > 0);
+    if (!defaultGroup) {
+      return;
+    }
+    setExpandedGroupKeys((current) => {
+      if (selectedGroup && !current.has(selectedGroup.key)) {
+        return new Set([selectedGroup.key]);
+      }
+      if (current.size === 0) {
+        return new Set([defaultGroup.key]);
+      }
+      return current;
+    });
+  }, [modelGroups, normalizedValue, open, useInlineAccordionGroups]);
+
+  const toggleGroupExpanded = useCallback((groupKey: string) => {
+    setExpandedGroupKeys((current) => {
+      const next = new Set(current);
+      if (next.has(groupKey)) {
+        next.delete(groupKey);
+      } else {
+        next.add(groupKey);
+      }
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     if (openRequestKey <= 0 || openRequestKey === lastOpenRequestKeyRef.current) {
@@ -298,7 +368,10 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
       const content = (
         <>
           <span className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
-            <span className="min-w-0 truncate" title={item.name}>
+            <span
+              className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain touch-pan-x whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:overflow-hidden sm:truncate"
+              title={item.name}
+            >
               {item.name}
             </span>
             {item.badgeLabel ? (
@@ -543,7 +616,9 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
         <DropdownMenuContent
           className={cn(
             shouldShowProviderLevel
-              ? "w-max min-w-48 max-w-[calc(100vw-2rem)]"
+              ? useInlineAccordionGroups
+                ? "w-[min(22rem,calc(100vw-1.5rem))] max-h-[min(72dvh,28rem)] overflow-y-auto"
+                : "w-max min-w-48 max-w-[calc(100vw-2rem)]"
               : "w-48 max-h-72 overflow-y-auto",
           )}
           align={contentAlign}
@@ -604,6 +679,46 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
                 }
 
                 const groupSelected = isModelSelectGroupSelected(group, normalizedValue);
+                if (useInlineAccordionGroups) {
+                  const isExpanded = expandedGroupKeys.has(group.key);
+                  return (
+                    <Fragment key={group.key}>
+                      {groupSeparator}
+                      <div>
+                        <DropdownMenuItem
+                          className="min-h-8 gap-2 px-2 font-medium"
+                          data-testid={testId(TID_CHAT_MODEL_SELECT_GROUP, group.key)}
+                          data-model-provider-key={group.key}
+                          data-model-provider-selected={groupSelected ? "true" : undefined}
+                          data-model-provider-expanded={isExpanded ? "true" : undefined}
+                          aria-expanded={isExpanded}
+                          onSelect={(event) => {
+                            event.preventDefault();
+                            toggleGroupExpanded(group.key);
+                          }}
+                        >
+                          {renderGroupLabel(group)}
+                          {groupSelected ? (
+                            <CheckIcon className="size-4 shrink-0 text-foreground-subtle" />
+                          ) : null}
+                          <ChevronDownIcon
+                            className={cn(
+                              "size-4 shrink-0 text-foreground-subtle transition-transform",
+                              !isExpanded && "-rotate-90",
+                            )}
+                            aria-hidden="true"
+                          />
+                        </DropdownMenuItem>
+                        {isExpanded ? (
+                          <div className="ml-2 border-l border-border/60 pl-2">
+                            {renderModelItems(group.items)}
+                          </div>
+                        ) : null}
+                      </div>
+                    </Fragment>
+                  );
+                }
+
                 return (
                   <Fragment key={group.key}>
                     {groupSeparator}

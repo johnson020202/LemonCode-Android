@@ -77,26 +77,31 @@ public final class MainActivity extends Activity {
     private static final int MAX_MIME_TYPES = 32;
     private static final String PROBE_SCRIPT =
             "window.__lcodeRemoteWakeProbe&&window.__lcodeRemoteWakeProbe()";
+    private static final String LOCAL_WAKE_SCRIPT =
+            "window.__lcodeLocalWakeProbe&&window.__lcodeLocalWakeProbe()";
     /** 旧 Worker 的兼容看门狗；静态复用，避免每次导航重复拼接整段脚本。 */
     private static final String MIRROR_LIVENESS_FALLBACK = "(function(){"
             + "if(window.__lcodeRemoteWakeProbe)return;"
             + "var items=[];"
             + "function clearTimer(s){if(s.timer!==null){clearTimeout(s.timer);s.timer=null;}}"
             + "function expire(s){clearTimer(s);try{s.ws.close(4001,'heartbeat');}catch(e){}}"
-            + "function schedule(s){clearTimer(s);if(s.ws.readyState!==1)return;"
+            + "function schedule(s){clearTimer(s);if(window.__lcodeNativeBridgeProbeActive)return;"
+            + "if(s.ws.readyState!==1)return;"
             + "var now=Date.now();var delay=Math.max(250,Math.min(s.inbound+30000,s.inbound+45000)-now);"
-            + "s.timer=setTimeout(function(){s.timer=null;if(s.ws.readyState!==1)return;"
-            + "var at=Date.now();if(at-s.inbound>=45000){expire(s);return;}"
-            + "try{s.ws.send('{\"type\":\"ping\"}');}catch(e){}schedule(s);},delay);}"
-            + "function probe(){var now=Date.now();"
+            + "s.timer=setTimeout(function(){s.timer=null;if(window.__lcodeNativeBridgeProbeActive||s.ws.readyState!==1)return;"
+            + "try{s.ws.send('{\"type\":\"ping\"}');if(!s.probeAt)s.probeAt=Date.now();}catch(e){}"
+            + "if(Date.now()-s.inbound>=45000){s.timer=setTimeout(function(){"
+            + "if(s.probeAt&&Date.now()-s.probeAt>=4000)expire(s);else schedule(s);},4050);return;}"
+            + "schedule(s);},delay);}"
+            + "function probe(){if(window.__lcodeNativeBridgeProbeActive)return;var now=Date.now();"
             + "for(var i=items.length-1;i>=0;i--){var s=items[i];"
             + "if(s.ws.readyState>1){clearTimer(s);items.splice(i,1);continue;}"
             + "if(s.ws.readyState!==1)continue;"
-            + "if(now-s.inbound>=45000||s.probeAt&&now-s.probeAt>=8000){"
+            + "if(s.probeAt&&now-s.probeAt>=4000){"
             + "expire(s);items.splice(i,1);continue;}"
             + "try{s.ws.send('{\"type\":\"ping\"}');s.probeAt=now;}catch(e){}"
             + "clearTimer(s);s.timer=setTimeout(function(){"
-            + "if(s.probeAt&&Date.now()-s.probeAt>=8000)expire(s);else schedule(s);},8050);}}"
+            + "if(s.probeAt&&Date.now()-s.probeAt>=4000)expire(s);else schedule(s);},4050);}}"
             + "window.__lcodeRemoteWakeProbe=probe;"
             + "window.__lcodeRemotePingTick=probe;"
             + "window.addEventListener('online',probe);"
@@ -224,7 +229,10 @@ public final class MainActivity extends Activity {
         setIntent(intent);
         String callback = OAuthCallback.accept(intentData(intent));
         if (callback == null) {
-            // 通知点击也必须直达已授权远控，不依赖已启动的本机 Node。
+            // 已有承载工作区的 WebView 正在运行：回前台/点通知/点桌面图标只需复用当前实例，
+            // 绝不能销毁并重载整个页面（否则会打断 WebSocket 触发整页重连耗时）。
+            if (webView != null) return;
+            // 未创建页面（如原生首页状态下点击通知）才按记忆恢复一次。
             String saved = RestorablePage.restore(null, preferences.getString(LAST_PAGE, null));
             if (saved != null) launchRuntime(saved);
             return;
@@ -469,20 +477,34 @@ public final class MainActivity extends Activity {
      * 结果栅格没分列、图标列压在了详情上。这次两个都在，可见与不重叠同时满足。
      */
     private void injectMirrorNarrowLayoutFix(WebView view) {
-        // 只做三件事，且都不要碰高度：
-        //   1) 给两列栅格补上窄屏列宽（否则放开显示后会压成一列重叠）
-        //   2) 让被容器查询隐藏的导航列重新显示
-        //   3) 保持原有 hidden 语义
-        //
-        // 这里刻意不写 grid-template-rows / align-items / height：上一版写了
-        // align-items:start 与 height:auto，使栅格项不再纵向拉伸，内层
-        // overflow-y:auto 的滚动容器失去高度约束，「添加供应商」页因此无法滚动。
+        // 远控镜像直接加载桌面端构建产物：除让被容器查询隐藏的供应商导航改为顶部横滑栏并防止遮挡外，
+        // 还须将单行「已添加模型」与模型选择二级菜单在窄屏下改为可读可横滑布局，避免长模型名被
+        // contextWindow/视觉徽标与操作按钮挤成 0px。
         String css = "@media (max-width:767px){"
-                + "[class*='provider-settings:grid-cols-']{"
-                + "grid-template-columns:64px minmax(0,1fr)!important"
+                + "[class*='provider-settings:grid-cols-'],[data-model-provider-split-panel]{"
+                + "grid-template-columns:minmax(0,1fr)!important"
                 + "}"
                 + "[class*='provider-settings:block']{display:block!important}"
                 + "[class*='provider-settings:hidden']{display:none!important}"
+                + "[class*='provider-settings:block'] aside,[data-model-provider-navigation-scroll] aside{"
+                + "display:flex!important;flex-direction:row!important;overflow-x:auto!important;"
+                + "gap:6px!important;padding-bottom:6px!important"
+                + "}"
+                + "[data-model-provider-model-id]>div>div{"
+                + "flex-wrap:wrap!important;row-gap:8px!important"
+                + "}"
+                + "[data-model-provider-model-id]>div>div>div:first-child{"
+                + "flex:1 1 100%!important;width:100%!important;flex-wrap:wrap!important"
+                + "}"
+                + "[data-model-provider-model-id] [data-testid^='model-provider-model-input-']{"
+                + "flex:1 1 100%!important;min-width:100%!important;max-width:100%!important;"
+                + "display:block!important;overflow-x:auto!important;text-overflow:clip!important;"
+                + "white-space:nowrap!important"
+                + "}"
+                + "[data-slot='dropdown-menu-sub-content']{"
+                + "max-width:calc(100vw - 1.5rem)!important;"
+                + "min-width:min(17rem,calc(100vw - 1.5rem))!important"
+                + "}"
                 + "}";
         String script = "(function(){"
                 + "var id='lcode-mirror-narrow-fix';"
@@ -823,14 +845,14 @@ public final class MainActivity extends Activity {
             }
 
             @Override public boolean onRenderProcessGone(WebView source, RenderProcessGoneDetail detail) {
-                if (mirrorSessionHost != null && source.getUrl() != null) {
-                    pendingMirrorRecovery = source.getUrl();
-                    rememberPage(pendingMirrorRecovery);
+                String currentUrl = source.getUrl();
+                if (currentUrl != null && UrlPolicy.isInApp(activeOrigin, currentUrl)) {
+                    if (mirrorSessionHost != null) pendingMirrorRecovery = currentUrl;
+                    rememberPage(currentUrl);
                     source.post(() -> {
-                        if (webView == source && pendingMirrorRecovery != null) {
-                            String target = pendingMirrorRecovery;
+                        if (webView == source) {
                             disposeWebView();
-                            launchRuntime(target);
+                            launchRuntime(currentUrl);
                         }
                     });
                     return true;
@@ -1436,9 +1458,37 @@ public final class MainActivity extends Activity {
             MirrorKeepAliveService.pause(this);
             view.resumeTimers();
             view.evaluateJavascript(PROBE_SCRIPT, null);
+        } else if (view != null) {
+            // 本机工作区回前台时恢复 JS 定时器；仅当本机 Node 在后台被系统回收才静默拉起，
+            // 并唤醒前端的原地 WebSocket 重连，不刷新 WebView 文档。
+            view.resumeTimers();
+            ensureLocalRuntimeOnResume(view);
         }
         // 回前台也检查一次（同样受 6 小时间隔约束），不必让用户专门跑回首页点按钮。
         autoCheckForUpdates();
+    }
+
+    private void ensureLocalRuntimeOnResume(WebView expectedView) {
+        if (activeOrigin == null) return;
+        new Thread(() -> {
+            if (!AndroidRuntime.isCurrentServerAlive()) {
+                try {
+                    File root = AndroidRuntime.prepare(MainActivity.this);
+                    int port = AndroidRuntime.startServer(MainActivity.this, root);
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        activePort = port;
+                        activeOrigin = new UrlPolicy.LocalOrigin(port);
+                    });
+                } catch (Exception ignored) {
+                    return;
+                }
+            }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || webView != expectedView) return;
+                expectedView.evaluateJavascript(LOCAL_WAKE_SCRIPT, null);
+            });
+        }, "lcode-local-resume-check").start();
     }
 
     @Override protected void onDestroy() {

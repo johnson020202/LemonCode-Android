@@ -18,9 +18,15 @@ enum State {
 
 export class ChannelClient implements IChannelClient, IDisposable {
   private state = State.Uninitialized;
+  private hasInitializedOnce = false;
   private isDisposed = false;
   private activeRequests = new Set<IDisposable>();
   private handlers = new Map<number, IHandler>();
+  // 记录已订阅事件以便断线重建底层传输后自动向服务端重发 EventListen，保持上层状态不断流。
+  private activeEventSubscriptions = new Map<
+    number,
+    { channelName: string; name: string; arg?: any }
+  >();
   // Promise 请求和事件监听共用 handlers，但只有前者需要在连接终结时 reject。
   // 单独维护 reject map，避免 dispose 把事件订阅误当成挂起的 RPC 请求。
   private pendingRejections = new Map<number, (error: Error) => void>();
@@ -29,6 +35,10 @@ export class ChannelClient implements IChannelClient, IDisposable {
 
   private readonly _onDidInitialize = new Emitter<void>();
   readonly onDidInitialize = this._onDidInitialize.event;
+
+  get initialized(): boolean {
+    return this.state === State.Idle;
+  }
 
   constructor(private protocol: IMessagePassingProtocol) {
     this.protocolListener = this.protocol.onMessage((msg) => this.onBuffer(msg));
@@ -151,6 +161,10 @@ export class ChannelClient implements IChannelClient, IDisposable {
     const emitter = new Emitter<any>({
       onWillAddFirstListener: () => {
         const doRequest = () => {
+          if (this.isDisposed || !this.handlers.has(id)) {
+            return;
+          }
+          this.activeEventSubscriptions.set(id, { channelName, name, arg });
           this.activeRequests.add(emitter);
           this.sendRequest(RequestType.EventListen, id, channelName, name, arg);
         };
@@ -162,6 +176,7 @@ export class ChannelClient implements IChannelClient, IDisposable {
         }
       },
       onDidRemoveLastListener: () => {
+        this.activeEventSubscriptions.delete(id);
         this.activeRequests.delete(emitter);
         this.sendCancelOrDispose(RequestType.EventDispose, id);
         this.handlers.delete(id);
@@ -231,12 +246,55 @@ export class ChannelClient implements IChannelClient, IDisposable {
 
   private onResponse(response: IRawResponse): void {
     if (response.type === ResponseType.Initialize) {
+      const isReconnect = this.hasInitializedOnce;
+      this.hasInitializedOnce = true;
       this.state = State.Idle;
+      if (isReconnect) {
+        for (const [id, sub] of this.activeEventSubscriptions) {
+          this.sendRequest(RequestType.EventListen, id, sub.channelName, sub.name, sub.arg);
+        }
+      }
       this._onDidInitialize.fire();
       return;
     }
 
     this.handlers.get(response.id)?.(response);
+  }
+
+  /**
+   * 仅摘除当前协议监听（供新连接被宿主迁移接管时释放临时 ChannelClient），不销毁事件或关闭传输。
+   */
+  detachProtocolListener(): void {
+    this.protocolListener?.dispose();
+    this.protocolListener = null;
+  }
+
+  /**
+   * 断线重连后原地替换底层传输协议：立即 fail-close 挂起中的单次请求，
+   * 保留已有事件监听并在新连接完成 Initialize 后自动向服务端重发订阅，避免卸载整个 UI 树。
+   */
+  replaceProtocol(nextProtocol: IMessagePassingProtocol, alreadyInitialized = false): void {
+    if (this.isDisposed) {
+      return;
+    }
+    this.protocolListener?.dispose();
+    this.protocolListener = null;
+
+    const rejection = new Error("ChannelClient protocol replaced");
+    rejection.name = "ConnectionClosed";
+    for (const [id, reject] of this.pendingRejections) {
+      this.pendingRejections.delete(id);
+      this.handlers.delete(id);
+      reject(rejection);
+    }
+
+    this.state = State.Uninitialized;
+    this.protocol = nextProtocol;
+    this.protocolListener = this.protocol.onMessage((msg) => this.onBuffer(msg));
+
+    if (alreadyInitialized) {
+      this.onResponse({ type: ResponseType.Initialize });
+    }
   }
 
   private whenInitialized(): Promise<void> {
@@ -269,6 +327,7 @@ export class ChannelClient implements IChannelClient, IDisposable {
       disposable.dispose();
     }
     this.activeRequests.clear();
+    this.activeEventSubscriptions.clear();
     this.pendingRejections.clear();
     this._onDidInitialize.dispose();
   }

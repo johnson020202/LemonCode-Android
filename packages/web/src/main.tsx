@@ -664,6 +664,95 @@ function MobilePairingGate({ route }: { route: PairingDeepLinkRoute }) {
   );
 }
 
+function installLocalWebSocketAutoReconnect(
+  wsUrl: string,
+  onReconnectReady: (nextSocket: WebSocket, bindClose: (closeHandler: () => void) => void) => void,
+): { onInitialClose: () => void } {
+  const BACKOFF_MS = [250, 500, 1_000, 2_000] as const;
+  let attempt = 0;
+  let reconnecting = false;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let retryWake: (() => void) | null = null;
+  let activeSocket: WebSocket | null = null;
+
+  const waitStep = (): Promise<void> =>
+    new Promise((resolve) => {
+      const delayMs = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)] ?? 2_000;
+      attempt += 1;
+      const done = () => {
+        if (retryTimer !== undefined) clearTimeout(retryTimer);
+        retryTimer = undefined;
+        retryWake = null;
+        resolve();
+      };
+      retryWake = done;
+      retryTimer = setTimeout(done, delayMs);
+    });
+
+  const triggerReconnect = () => {
+    if (reconnecting) {
+      retryWake?.();
+      return;
+    }
+    reconnecting = true;
+    void (async () => {
+      for (;;) {
+        try {
+          const nextWs = await new Promise<WebSocket>((resolve, reject) => {
+            const candidate = new WebSocket(wsUrl);
+            let opened = false;
+            candidate.addEventListener("open", () => {
+              opened = true;
+              resolve(candidate);
+            });
+            candidate.addEventListener("error", () => {
+              if (!opened) reject(new Error("Local WebSocket reconnect error"));
+            });
+            candidate.addEventListener("close", () => {
+              if (!opened) reject(new Error("Local WebSocket closed before open"));
+            });
+          });
+          activeSocket = nextWs;
+          attempt = 0;
+          reconnecting = false;
+          onReconnectReady(nextWs, (onClose) => {
+            nextWs.addEventListener("close", () => {
+              if (activeSocket === nextWs) activeSocket = null;
+              onClose();
+            });
+          });
+          return;
+        } catch {
+          await waitStep();
+        }
+      }
+    })();
+  };
+
+  const wakeIfDisconnected = () => {
+    if (reconnecting) {
+      retryWake?.();
+      return;
+    }
+    if (activeSocket && activeSocket.readyState !== WebSocket.OPEN) {
+      triggerReconnect();
+    }
+  };
+
+  if (typeof window !== "undefined") {
+    const bridgeWindow = window as { __lcodeLocalWakeProbe?: () => void };
+    bridgeWindow.__lcodeLocalWakeProbe = wakeIfDisconnected;
+    window.addEventListener("online", wakeIfDisconnected);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") wakeIfDisconnected();
+    });
+  }
+
+  return {
+    onInitialClose: () => triggerReconnect(),
+  };
+}
+
 async function bootstrapWebApp() {
   const params = new URLSearchParams(window.location.search);
   if (isWebOAuthCallback(params)) {
@@ -694,9 +783,19 @@ async function bootstrapWebApp() {
   }
 
   try {
+    let handleClose: () => void = () => {};
     const services = await connectViaWebSocket(bootstrap.wsUrl, {
-      onClose: () => {},
+      onClose: () => handleClose(),
     });
+    const autoReconnect = installLocalWebSocketAutoReconnect(
+      bootstrap.wsUrl,
+      (nextWs, bindClose) => {
+        services.replaceSocket?.(nextWs);
+        bindClose(() => autoReconnect.onInitialClose());
+        window.dispatchEvent(new Event("online"));
+      },
+    );
+    handleClose = autoReconnect.onInitialClose;
     document.title = "LCode - Web + Server";
 
     root.render(buildAppShellElement(services, bootstrap));

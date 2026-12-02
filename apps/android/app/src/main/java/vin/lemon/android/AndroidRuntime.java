@@ -355,6 +355,17 @@ final class AndroidRuntime {
         return port;
     }
 
+    /** 检查当前记录的服务端进程是否仍在存活且本地回环健康接口可用。 */
+    static boolean isCurrentServerAlive() {
+        Process process;
+        int port;
+        synchronized (PROCESS_LOCK) {
+            process = activeProcess;
+            port = activePort;
+        }
+        return process != null && process.isAlive() && port > 0 && isServerHealthy(port);
+    }
+
     /** 检查本进程已持有的服务端端口是否正常响应。 */
     private static boolean isServerHealthy(int port) {
         java.net.HttpURLConnection connection = null;

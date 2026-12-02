@@ -123,10 +123,10 @@ export function openPairingSocket(url: string, onOpen: () => void): Promise<Pair
 
 const HEARTBEAT_INTERVAL_MS = 30_000; // §3.4:手机数据套接字每 30s 一条 TEXT {"type":"ping"}
 const BRIDGE_OPEN_TIMEOUT_MS = 15_000; // bridge.open 是授权后 Worker 的首帧,超时视为建桥失败
-/** send() 只写入本地内核缓冲；45s 无任何入站帧才说明这条 socket 已失去活性。 */
+/** send() 只写入本地内核缓冲；45s 无任何入站帧才说明这条 socket 需要主动探活。 */
 export const BRIDGE_INBOUND_TIMEOUT_MS = 45_000;
 /** 唤醒/切网后必须快速淘汰旧 NAT 映射，不能等 Worker 的 75s 回收。 */
-export const BRIDGE_PROBE_TIMEOUT_MS = 8_000;
+export const BRIDGE_PROBE_TIMEOUT_MS = 4_000;
 
 /**
  * 原生壳（Android 前台服务）在后台直接驱动的心跳钩子。
@@ -144,10 +144,13 @@ export function probeRemoteBridgeNow(): void {
 
 if (typeof window !== "undefined") {
   // 原生壳按固定脚本名求值，改名会静默失效；与 MirrorKeepAliveService 的 PING_SCRIPT 对应。
+  // 标记规范实现已在页面就位，Android 兼容层不再重复接管同一 WebSocket。
   const bridgeWindow = window as {
     __lcodeRemotePingTick?: () => void;
     __lcodeRemoteWakeProbe?: () => void;
+    __lcodeNativeBridgeProbeActive?: boolean;
   };
+  bridgeWindow.__lcodeNativeBridgeProbeActive = true;
   bridgeWindow.__lcodeRemotePingTick = probeRemoteBridgeNow;
   bridgeWindow.__lcodeRemoteWakeProbe = probeRemoteBridgeNow;
 }
@@ -273,7 +276,13 @@ export function connectBridgedDataSocket(
           heartbeat = setTimeout(() => {
             if (ws.readyState !== WebSocket.OPEN) return;
             if (bridgeOpened && Date.now() - lastInboundAt >= BRIDGE_INBOUND_TIMEOUT_MS) {
-              fail("heartbeat");
+              // 息屏/后台导致 JS 定时器冻结唤醒后，先发探活 ping 并给予 4s 窗口，
+              // 避免误杀仍然存活的 socket；仅探活窗口内仍无响应才淘汰重连。
+              if (probeTimeout === undefined) {
+                probe();
+              } else {
+                fail("heartbeat");
+              }
               return;
             }
             sendPing();

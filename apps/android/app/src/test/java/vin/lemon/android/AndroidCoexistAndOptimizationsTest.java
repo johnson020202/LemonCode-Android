@@ -156,6 +156,12 @@ public final class AndroidCoexistAndOptimizationsTest {
         }
     }
 
+    @Test public void patchReleaseVersionBeatsPreviousHotfixCheck() {
+        assertTrue(AppVersion.isNewer("5.4.6.1", "5.4.6"));
+        assertFalse(AppVersion.isNewer("5.4.6", "5.4.6.1"));
+        assertFalse(AppVersion.isNewer("5.4.6.1", "5.4.6.1"));
+    }
+
     private static void writeTarEntry(ByteArrayOutputStream out, String name, char type,
                                       String linkName, byte[] data) throws IOException {
         byte[] header = new byte[512];

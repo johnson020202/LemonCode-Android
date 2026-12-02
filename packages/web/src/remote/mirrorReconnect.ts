@@ -41,11 +41,13 @@ export const DATA_SOCKET_RETRY_KEYS: ReadonlySet<PairingFailureKey> = new Set([
 ]);
 
 export const DATA_SOCKET_RETRY_DELAY_MS = 3_000;
+const DATA_SOCKET_RETRY_BACKOFF_MS = [400, 800, 1_500, DATA_SOCKET_RETRY_DELAY_MS] as const;
 // 覆盖旧桥最长约 75s 的心跳回收，并留出 resumed 宽限的交叠余量。
 export const DATA_SOCKET_RETRY_DEADLINE_MS = 90_000;
 
 /**
- * 可取消重试等待。后台定时器被节流时，online/visible 可唤醒同一轮重试，
+ * 可取消重试等待（渐进退避：400ms → 800ms → 1.5s → 3s）。
+ * 后台定时器被节流时，online/visible 可唤醒同一轮重试，
  * 不必新建第二个连接循环；旧 generation 的结果仍由调用方丢弃。
  */
 export function createRetryDelay(): {
@@ -56,6 +58,7 @@ export function createRetryDelay(): {
   let timeout: ReturnType<typeof setTimeout> | undefined;
   let finish: (() => void) | undefined;
   let cancelled = false;
+  let attempt = 0;
   return {
     wait: () =>
       new Promise<void>((resolve) => {
@@ -63,13 +66,18 @@ export function createRetryDelay(): {
           resolve();
           return;
         }
+        const delayMs =
+          DATA_SOCKET_RETRY_BACKOFF_MS[
+            Math.min(attempt, DATA_SOCKET_RETRY_BACKOFF_MS.length - 1)
+          ] ?? DATA_SOCKET_RETRY_DELAY_MS;
+        attempt += 1;
         finish = () => {
           if (timeout !== undefined) clearTimeout(timeout);
           timeout = undefined;
           finish = undefined;
           resolve();
         };
-        timeout = setTimeout(() => finish?.(), DATA_SOCKET_RETRY_DELAY_MS);
+        timeout = setTimeout(() => finish?.(), delayMs);
       }),
     wake: () => finish?.(),
     cancel: () => {

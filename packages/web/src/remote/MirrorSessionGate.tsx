@@ -103,15 +103,32 @@ export function MirrorSessionGate({
             return;
           }
           const previous = stateRef.current;
-          if (previous.kind !== "pairing") {
-            previous.services.dispose?.(new Error("Mirror connection replaced"));
-          }
           const stored = loadStoredPairingCredential();
           if (stored?.deviceCredential === credential && stored.roomId !== roomId) {
             saveStoredPairingCredential({ ...stored, roomId });
           }
           credentialRef.current = credential;
           roomIdRef.current = roomId;
+          if (
+            previous.kind !== "pairing" &&
+            previous.roomId === roomId &&
+            typeof previous.services.adoptConnectionFrom === "function"
+          ) {
+            // 原地接管新 socket，保持 <Root> 与页面状态不卸载，避免回前台整树重绘卡顿。
+            previous.services.adoptConnectionFrom(services);
+            setState({
+              kind: "connected",
+              services: previous.services,
+              generation,
+              credential,
+              roomId,
+            });
+            window.dispatchEvent(new Event("online"));
+            return;
+          }
+          if (previous.kind !== "pairing") {
+            previous.services.dispose?.(new Error("Mirror connection replaced"));
+          }
           setState({ kind: "connected", services, generation, credential, roomId });
           return;
         } catch (error) {
@@ -232,7 +249,7 @@ export function MirrorSessionGate({
   const navigationKey = `lcode:mobile-mirror-navigation:v1:${state.roomId}`;
   return (
     <div className="h-dvh w-screen">
-      <div key={state.generation} className="h-full">
+      <div key={state.roomId} className="h-full">
         {renderWorkspace(state.services, navigationKey)}
       </div>
       {state.kind !== "connected" ? (
