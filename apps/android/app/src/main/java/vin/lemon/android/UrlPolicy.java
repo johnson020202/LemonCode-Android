@@ -68,4 +68,14 @@ public final class UrlPolicy {
         Navigation action = localNavigation(origin, value);
         return action == Navigation.IN_APP || action == Navigation.MIRROR;
     }
+
+    /**
+     * 本机服务端被系统回收后可能换端口恢复；把仍属于旧 origin 的页面换到新 origin。
+     * 保留 path/query（本机页面不允许 fragment），旧页面不属于旧 origin 时回到工作区首页。
+     */
+    public static String rebaseLocalPage(LocalOrigin previous, LocalOrigin next, String value) {
+        if (next == null) return null;
+        if (previous == null || !previous.allows(value)) return next.launchUrl();
+        return next.origin() + value.substring(previous.origin().length());
+    }
 }

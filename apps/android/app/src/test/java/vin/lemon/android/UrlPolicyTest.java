@@ -51,6 +51,21 @@ public final class UrlPolicyTest {
         assertFalse(UrlPolicy.isInApp(LOCAL, "https://example.com/docs"));
     }
 
+    @Test public void rebaseLocalPageKeepsPathAndQueryAfterPortChange() {
+        UrlPolicy.LocalOrigin next = new UrlPolicy.LocalOrigin(41235);
+        assertEquals("http://127.0.0.1:41235/?task=sess_1",
+                UrlPolicy.rebaseLocalPage(LOCAL, next,
+                        "http://127.0.0.1:41234/?task=sess_1"));
+        assertEquals("http://127.0.0.1:41235/p/room?x=1",
+                UrlPolicy.rebaseLocalPage(LOCAL, next,
+                        "http://127.0.0.1:41234/p/room?x=1"));
+        assertEquals("http://127.0.0.1:41235/",
+                UrlPolicy.rebaseLocalPage(LOCAL, next, "https://example.com/p/room"));
+        assertEquals("http://127.0.0.1:41235/",
+                UrlPolicy.rebaseLocalPage(null, next, "http://127.0.0.1:41234/?task=x"));
+        assertNull(UrlPolicy.rebaseLocalPage(LOCAL, null, "http://127.0.0.1:41234/x"));
+    }
+
     @Test public void invalidPortsAndMissingOriginFailClosed() {
         for (int port : new int[]{0, -1, 65536, 100000}) {
             try {

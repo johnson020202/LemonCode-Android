@@ -114,28 +114,10 @@ final class Diagnostics {
         return "已发送到 Telegram";
     }
 
-    /** 通过 Telegram Bot API 发送（用户自己的 bot + chatId）。 */
-    static void sendTelegram(Activity activity, String botToken, String chatId,
-                             String payload, Callback callback) {
-        run(activity, () -> sendTelegramNow(botToken, chatId, payload), callback);
-    }
-
     static void sendTelegram(Activity activity, String botToken, String chatId,
                              File runtimeLog, Supplier<File> agentLogSupplier, Callback callback) {
         run(activity, () -> sendTelegramNow(botToken, chatId,
                 collect(runtimeLog, agentLogSupplier.get())), callback);
-    }
-
-    /** 通过用户自建 HTTP 端点发送（POST，正文为压缩后的文本）。 */
-    static void sendHttp(Activity activity, String endpoint, String payload, Callback callback) {
-        run(activity, () -> {
-            if (endpoint == null || !endpoint.startsWith("https://")) {
-                throw new IOException("端点必须是 https:// 地址");
-            }
-            byte[] compressed = gzip(payload.getBytes(StandardCharsets.UTF_8));
-            String response = postBytes(endpoint.trim(), compressed, "application/gzip");
-            return "已发送（" + truncate(response, 80) + "）";
-        }, callback);
     }
 
     static void sendHttp(Activity activity, String endpoint, File runtimeLog,

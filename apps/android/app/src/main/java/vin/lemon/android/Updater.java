@@ -33,7 +33,6 @@ final class Updater {
     private static final String RELEASES_API =
             "https://api.github.com/repos/johnson020202/LemonCode-Android/releases/latest";
     static final String APK_SUFFIX = BuildConfig.UPDATE_ASSET_SUFFIX;
-    static final String SHA_SUFFIX = APK_SUFFIX + ".sha256";
     private static final long MAX_APK_BYTES = 400L * 1024 * 1024;
     private static final Pattern SHA256_HEX = Pattern.compile("[a-fA-F0-9]{64}");
     private static final char[] HEX_DIGITS = "0123456789abcdef".toCharArray();
@@ -156,11 +155,9 @@ final class Updater {
         }, "lcode-update-check").start();
     }
 
-    static void download(Activity activity, Release release, Callback callback) {
-        if (!DOWNLOAD_IN_FLIGHT.compareAndSet(false, true)) {
-            post(activity, () -> callback.onStatus("更新正在下载中…"));
-            return;
-        }
+    /** 返回 false 表示已有下载在飞行中；调用方不要再创建等待回调的进度框。 */
+    static boolean download(Activity activity, Release release, Callback callback) {
+        if (!DOWNLOAD_IN_FLIGHT.compareAndSet(false, true)) return false;
         new Thread(() -> {
             File target = new File(activity.getCacheDir(), "update" + APK_SUFFIX);
             File partial = new File(activity.getCacheDir(), "update" + APK_SUFFIX + ".part");
@@ -244,6 +241,7 @@ final class Updater {
                 if (connection != null) connection.disconnect();
             }
         }, "lcode-update-download").start();
+        return true;
     }
 
     /** 读取 "<sha256>  <filename>" 格式的校验文件。 */

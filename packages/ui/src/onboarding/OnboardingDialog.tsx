@@ -467,7 +467,7 @@ export function OnboardingDialog(props: {
       }}
     >
       <DialogContent
-        className="h-[calc(100vh-6rem)] max-w-4xl max-h-168 overflow-hidden rounded-2xl p-0"
+        className="h-[calc(100dvh-6rem)] max-w-4xl max-h-168 overflow-hidden rounded-2xl p-0"
         showCloseButton
       >
         <DialogTitle className="sr-only">{dialogTitle}</DialogTitle>
@@ -486,7 +486,9 @@ export function OnboardingDialog(props: {
             <OnboardingWizardSidebar currentStep={wizardStep} />
             <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-5 overflow-hidden p-6">
               <OnboardingWizardHeader title={dialogTitle} description={dialogDescription} />
-              <div className="min-h-0 flex-1">{renderWizardBody()}</div>
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                {renderWizardBody()}
+              </div>
               <OnboardingWizardFooter
                 currentStep={wizardStep}
                 selectedWorkspaceCount={selectedWorkspaceCount}
