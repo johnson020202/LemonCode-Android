@@ -167,19 +167,45 @@ test("mirror cold start, recovery and power policy keep their ownership boundari
   assert.ok(activity.includes("registerNetworkRecovery()"));
   assert.ok(activity.includes("NetworkCapabilities.NET_CAPABILITY_VALIDATED"));
   assert.ok(activity.includes("injectMirrorLivenessFallback"));
-  assert.match(activity, /if \(mirrorSessionHost == null \|\| view == null\) \{\s+\/\/[^\n]+\s+networkAvailable = true;\s+return;\s+\}/u);
+  assert.match(
+    activity,
+    /if \(mirrorSessionHost == null \|\| view == null\) \{\s+\/\/[^\n]+\s+networkAvailable = true;\s+return;\s+\}/u,
+  );
   assert.ok(activity.includes("if (hasWindowFocus()) MirrorKeepAliveService.stop(this);"));
-  const launch = activity.slice(activity.indexOf("private void launchRuntime(String initialUrl)"), activity.indexOf("private void startRuntime()"));
-  const recovery = activity.slice(activity.indexOf("private void recoverMirrorAfterNetworkChange()"), activity.indexOf("private void injectMirrorLivenessFallback("));
-  assert.doesNotMatch(launch, /MirrorKeepAliveService\.start\(/u, "foreground page creation must not schedule a foreground service");
-  assert.doesNotMatch(recovery, /MirrorKeepAliveService\.start\(/u, "network callbacks must never start a foreground service");
-  const pause = activity.slice(activity.indexOf("protected void onPause()"), activity.indexOf("protected void onStop()"));
+  const launch = activity.slice(
+    activity.indexOf("private void launchRuntime(String initialUrl)"),
+    activity.indexOf("private void startRuntime()"),
+  );
+  const recovery = activity.slice(
+    activity.indexOf("private void recoverMirrorAfterNetworkChange()"),
+    activity.indexOf("private void injectMirrorLivenessFallback("),
+  );
+  assert.doesNotMatch(
+    launch,
+    /MirrorKeepAliveService\.start\(/u,
+    "foreground page creation must not schedule a foreground service",
+  );
+  assert.doesNotMatch(
+    recovery,
+    /MirrorKeepAliveService\.start\(/u,
+    "network callbacks must never start a foreground service",
+  );
+  const pause = activity.slice(
+    activity.indexOf("protected void onPause()"),
+    activity.indexOf("protected void onStop()"),
+  );
   assert.match(pause, /!isFinishing\(\) && webView != null && mirrorSessionHost != null/u);
   assert.ok(pause.includes("MirrorKeepAliveService.start(this)"));
-  const stop = activity.slice(activity.indexOf("protected void onStop()"), activity.indexOf("protected void onResume()"));
+  const stop = activity.slice(
+    activity.indexOf("protected void onStop()"),
+    activity.indexOf("protected void onResume()"),
+  );
   assert.ok(stop.includes("!hasWindowFocus()"));
   assert.ok(stop.includes("MirrorKeepAliveService.start(this)"));
-  assert.match(activity, /protected void onResume\(\) \{\s+super\.onResume\(\);\s+\/\/[^\n]+\s+MirrorKeepAliveService\.stop\(this\);/u);
+  assert.match(
+    activity,
+    /protected void onResume\(\) \{\s+super\.onResume\(\);\s+\/\/[^\n]+\s+MirrorKeepAliveService\.stop\(this\);/u,
+  );
   assert.ok(activity.includes("if (source != webView || !request.isForMainFrame()) return;"));
   assert.match(activity, /scanButton\.setEnabled\(true\);\s+startRuntime\(\);/u);
   assert.match(activity, /private void startScan\(\) \{\s+\/\/[^\n]+\s+startActivityForResult/u);
@@ -189,11 +215,21 @@ test("mirror cold start, recovery and power policy keep their ownership boundari
     "utf8",
   );
   assert.match(keepAlive, /TICK_INTERVAL_MS = 30_000L/u);
-  assert.match(keepAlive, /static void start\(Context context\) \{\s+(?:\/\/[^\n]+\s+)+context\.startService\(new Intent\(context, MirrorKeepAliveService\.class\)\);\s+\}/u);
-  assert.doesNotMatch(keepAlive, /startForegroundService\(/u, "visible background-boundary handoff must not schedule a foreground-service timeout");
+  assert.match(
+    keepAlive,
+    /static void start\(Context context\) \{\s+(?:\/\/[^\n]+\s+)+context\.startService\(new Intent\(context, MirrorKeepAliveService\.class\)\);\s+\}/u,
+  );
+  assert.doesNotMatch(
+    keepAlive,
+    /startForegroundService\(/u,
+    "visible background-boundary handoff must not schedule a foreground-service timeout",
+  );
   assert.match(keepAlive, /WAKELOCK_LEASE_MS = 10_000L/u);
   assert.ok(keepAlive.includes("power.isDeviceIdleMode()"));
-  assert.match(keepAlive, /static void pause\(Context context\) \{\s+\/\/[^\n]+\s+context\.stopService/u);
+  assert.match(
+    keepAlive,
+    /static void pause\(Context context\) \{\s+\/\/[^\n]+\s+context\.stopService/u,
+  );
   assert.doesNotMatch(keepAlive, /4L \* 60L \* 60L/u);
   assert.doesNotMatch(keepAlive, /resumeTimers\(\)/u);
 });
@@ -204,10 +240,10 @@ test("coexist build isolates package id, loopback port, test provider, and relea
   assert.ok(gradle.includes("PREFERRED_SERVER_PORT"));
   assert.ok(gradle.includes("UPDATE_ASSET_SUFFIX"));
   assert.ok(gradle.includes("OAUTH_SCHEME"));
-  assert.match(gradle, /ANDROID_VERSION_NAME'\)\.getOrElse\('5\.4\.6\.1'\)/u);
+  assert.match(gradle, /ANDROID_VERSION_NAME'\)\.getOrElse\('5\.4\.9'\)/u);
   const buildWeb = await readFile(resolve(root, "scripts/android/build-web.mjs"), "utf8");
-  assert.ok(buildWeb.includes('process.env.ANDROID_VERSION_NAME || "5.4.6.1"'));
-  assert.ok(buildWeb.includes('process.env.ANDROID_VERSION_CODE || "50408"'));
+  assert.ok(buildWeb.includes('process.env.ANDROID_VERSION_NAME || "5.4.9"'));
+  assert.ok(buildWeb.includes('process.env.ANDROID_VERSION_CODE || "50409"'));
 
   const testManifest = await readFile(
     resolve(root, "apps/android/app/src/androidTest/AndroidManifest.xml"),
@@ -223,4 +259,40 @@ test("coexist build isolates package id, loopback port, test provider, and relea
   // 严禁在首选端口启动失败后盲连未知进程占用的回环端口（防止连到原版 App 服务端）
   assert.doesNotMatch(runtime, /awaitServerQuietly\(PREFERRED_PORT\)/u);
   assert.ok(runtime.includes("stopServer()"));
+});
+
+test("native home exposes a single open-workspace entry and no dead resources", async () => {
+  const layout = await readFile(
+    resolve(root, "apps/android/app/src/main/res/layout/activity_main.xml"),
+    "utf8",
+  );
+  // 唯一工作区入口：重复按钮「重新打开本机工作区」与「打开工作区」共用 launchRuntime，已合并删除。
+  assert.ok(layout.includes('android:id="@+id/connect"'));
+  assert.doesNotMatch(layout, /@\+id\/reconnect|@string\/reconnect/u);
+
+  const activity = await readFile(
+    resolve(root, "apps/android/app/src/main/java/vin/lemon/android/MainActivity.java"),
+    "utf8",
+  );
+  assert.doesNotMatch(activity, /reconnectButton|R\.id\.reconnect/u);
+
+  const strings = await readFile(
+    resolve(root, "apps/android/app/src/main/res/values/strings.xml"),
+    "utf8",
+  );
+  assert.doesNotMatch(strings, /name="reconnect"/u);
+  // 无引用字符串清理清单：不得回流入资源文件（多余赘述）。
+  for (const dead of [
+    "bundle_missing",
+    "bundle_ready",
+    "home",
+    "metadata",
+    "metadata_unavailable",
+    "scan_ok",
+    "scan_camera_required_message",
+    "scan_camera_required_title",
+    "update_install",
+  ]) {
+    assert.doesNotMatch(strings, new RegExp(`name="${dead}"`, "u"), `${dead} should stay removed`);
+  }
 });

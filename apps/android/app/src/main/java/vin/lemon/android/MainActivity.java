@@ -129,7 +129,6 @@ public final class MainActivity extends Activity {
     private TextView version;
     private Button connectButton;
     private Button scanButton;
-    private Button reconnectButton;
     private TextView previousOrigin;
     private ProgressBar loadProgress;
     private WebView webView;
@@ -171,7 +170,6 @@ public final class MainActivity extends Activity {
         version = findViewById(R.id.version);
         connectButton = findViewById(R.id.connect);
         scanButton = findViewById(R.id.scan_sync);
-        reconnectButton = findViewById(R.id.reconnect);
         resumeMirrorButton = findViewById(R.id.resume_mirror);
         previousOrigin = findViewById(R.id.previous_address);
         loadProgress = findViewById(R.id.load_progress);
@@ -189,9 +187,10 @@ public final class MainActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
         }
+        // 首页工作区入口唯一化：原「重新打开本机工作区」与「打开工作区」同一处理路径，
+        // 且启用时机不对称（运行时失败时只恢复「打开工作区」），合并为单一按钮避免重复入口。
         connectButton.setOnClickListener(view -> launchRuntime());
         scanButton.setOnClickListener(view -> startScan());
-        reconnectButton.setOnClickListener(view -> launchRuntime());
         resumeMirrorButton.setOnClickListener(view -> {
             String saved = RestorablePage.restore(null, preferences.getString(LAST_PAGE, null));
             if (saved != null) launchRuntime(saved);
@@ -611,7 +610,6 @@ public final class MainActivity extends Activity {
                     preferences.edit().putString(LAST_ORIGIN, activeOrigin.origin()).apply();
                     connectButton.setEnabled(true);
                     scanButton.setEnabled(true);
-                    reconnectButton.setEnabled(true);
                     previousOrigin.setText(getString(R.string.local_origin, activeOrigin.origin()));
                     status.setText(R.string.runtime_ready);
                     starter = null;
@@ -1385,7 +1383,6 @@ public final class MainActivity extends Activity {
                     activePort = 0;
                     connectButton.setEnabled(false);
                     scanButton.setEnabled(false);
-                    reconnectButton.setEnabled(false);
                     resumeMirrorButton.setVisibility(View.GONE);
                     previousOrigin.setText(R.string.no_previous);
                     status.setText(R.string.starting_runtime);

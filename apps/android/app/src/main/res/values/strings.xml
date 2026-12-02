@@ -23,9 +23,6 @@
     <string name="remote_url_hint">https://…/p/…#c=… 或 http://…/sync/sessions/…#k=…</string>
     <string name="remote_url_connect">连接</string>
     <string name="remote_url_invalid">链接不完整或格式不正确，请粘贴电脑生成的完整链接。</string>
-    <string name="scan_ok">知道了</string>
-    <string name="scan_camera_required_title">需要相机权限</string>
-    <string name="scan_camera_required_message">扫码需要相机权限。拒绝后仍可使用本机客户端，也可以稍后重新扫码。</string>
     <string name="scan_camera_unavailable">无法启动相机，请检查设备相机是否可用。</string>
     <string name="scan_runtime_not_ready">本机运行时还在准备，请稍后再扫码。</string>
     <string name="scan_syncing">正在从电脑同步对话…</string>
@@ -34,15 +31,11 @@
     <string name="sync_too_large">对话体积过大，未写入手机。</string>
     <string name="sync_unreachable">连不上电脑，请确认手机和电脑在同一局域网。</string>
     <string name="sync_failed">同步失败，未写入手机。请重新扫码。</string>
-    <string name="reconnect">重新打开本机工作区</string>
     <string name="resume_mirror">恢复上次远程控制</string>
     <string name="mirror_offline">网络暂不可用，已保留远控页面；联网后自动恢复。</string>
     <string name="no_previous">首次启动会自动准备本机运行时</string>
     <string name="checking_bundle">正在检查内置运行时…</string>
-    <string name="bundle_missing">内置运行时缺失，请重新安装 APK。</string>
-    <string name="bundle_ready">本机运行时已就绪。</string>
     <string name="cancel">取消</string>
-    <string name="home">返回首页</string>
     <string name="download_unsupported">暂不支持下载或保存，文件未保存。</string>
     <string name="download_boundary">下载 / 保存仍在适配中。</string>
     <string name="navigation_blocked">已阻止不安全或未支持的导航。</string>
@@ -60,8 +53,6 @@
     <string name="reset_message">将删除本机会话数据库、工作区文件和运行时解包目录，并重新启动运行时。此操作不可撤销。</string>
     <string name="reset_confirm">清除并重启</string>
     <string name="version">APK %1$s · code %2$d</string>
-    <string name="metadata_unavailable">构建元数据不可用</string>
-    <string name="metadata">运行时 %1$s\n上游 %2$s</string>
     <string name="check_update">检查更新</string>
     <string name="update_idle">可检查新版本</string>
     <string name="update_checking">正在检查更新…</string>
@@ -71,7 +62,6 @@
     <string name="update_dialog_body">当前版本：%2$s\n\n%3$s</string>
     <string name="update_download">下载更新</string>
     <string name="update_downloading">正在下载更新…</string>
-    <string name="update_install">下载并安装</string>
     <string name="update_later">稍后</string>
     <string name="update_failed">更新失败：%1$s</string>
     <string name="report_logs">上报诊断日志</string>
