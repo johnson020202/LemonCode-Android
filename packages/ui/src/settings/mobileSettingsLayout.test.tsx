@@ -192,3 +192,17 @@ test("usage heatmap header wraps tabs below title on narrow mobile widths", asyn
   );
   assert.match(heatmapSource, /mb-3 flex flex-wrap items-center justify-between/);
 });
+
+test("usage error notice wraps inside narrow phone viewports without clipping", async () => {
+  const { UsageStatsErrorNotice } = await import("./usage-stats/UsageStatsErrorNotice.js");
+  const markup = renderToStaticMarkup(
+    <LCodeIntlProvider initialLocale="zh-CN">
+      <UsageStatsErrorNotice error="network timeout" />
+    </LCodeIntlProvider>,
+  );
+  assert.match(markup, /data-usage-stats-error-notice/);
+  assert.match(markup, /\bmax-w-full\b/);
+  assert.match(markup, /\bwhitespace-normal\b/);
+  assert.match(markup, /\bbreak-words\b/);
+  assert.match(markup, /\bmd:whitespace-nowrap\b/);
+});
