@@ -106,18 +106,17 @@ public final class MirrorKeepAliveService extends Service {
     }
 
     static void start(Context context) {
-        // 仅在 onPause/onStop 仍可见的窗口内调用：普通启动不产生系统 FGS 超时请求，
+        // 只在 onPause 仍可见的窗口内调用：普通启动不产生系统 FGS 超时请求，
         // onStartCommand 同步提升为前台服务；快速返回时可直接停止，不会留下延时崩溃。
-        context.startService(new Intent(context, MirrorKeepAliveService.class));
+        // 系统若仍拒绝后台启动，不能让退后台路径崩溃；页面心跳与回前台探活会继续恢复。
+        try {
+            context.startService(new Intent(context, MirrorKeepAliveService.class));
+        } catch (RuntimeException ignored) {
+            // 后台启动限制或 ROM 拦截：本次不保活，不升级为崩溃。
+        }
     }
 
     static void stop(Context context) {
-        context.stopService(new Intent(context, MirrorKeepAliveService.class));
-    }
-
-    /** 前台页面自己调度心跳；停止已有原生补拍任务并释放短锁。 */
-    static void pause(Context context) {
-        // 仅关闭已有原生补拍任务，不 startService 创建新的保活服务。
         context.stopService(new Intent(context, MirrorKeepAliveService.class));
     }
 
@@ -177,13 +176,19 @@ public final class MirrorKeepAliveService extends Service {
             idleTicks = 0;
             ensureWakeLockHeld();
             Notification notification = buildNotification();
-            if (Build.VERSION.SDK_INT >= 34) {
-                // connectedDevice：与已配对电脑维持网络连接，属于该类型；dataSync 在 Android 15
-                // 有 6 小时/24 小时上限，无法满足长时间远控。
-                startForeground(NOTIFICATION_ID, notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
-            } else {
-                startForeground(NOTIFICATION_ID, notification);
+            try {
+                if (Build.VERSION.SDK_INT >= 34) {
+                    // connectedDevice：与已配对电脑维持网络连接，属于该类型；dataSync 在 Android 15
+                    // 有 6 小时/24 小时上限，无法满足长时间远控。
+                    startForeground(NOTIFICATION_ID, notification,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+                } else {
+                    startForeground(NOTIFICATION_ID, notification);
+                }
+            } catch (RuntimeException exception) {
+                // 闹钟在进程被杀后从后台拉起时可能被系统拒绝；退出空转，不留下崩溃。
+                stopSelf();
+                return START_NOT_STICKY;
             }
         } else {
             ensureWakeLockHeld();

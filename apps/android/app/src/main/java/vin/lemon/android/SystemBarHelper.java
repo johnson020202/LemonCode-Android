@@ -30,7 +30,7 @@ final class SystemBarHelper {
     }
 
     /** 配置全屏 Edge-to-Edge 边距监听与系统对比度防护。 */
-    void configureInsets(View root, View webContainer) {
+    void configureInsets(View root) {
         if (root == null) return;
         if (Build.VERSION.SDK_INT >= 30) {
             activity.getWindow().setDecorFitsSystemWindows(false);
@@ -52,8 +52,8 @@ final class SystemBarHelper {
             activity.getWindow().setNavigationBarContrastEnforced(false);
         }
 
+        // 只裁根视图：Web 容器位于状态栏安全区之下，再裁一次会切掉内容而非屏幕角。
         applyRoundedCorners(root);
-        if (webContainer != null) applyRoundedCorners(webContainer);
         applySystemBarAppearance();
         root.requestApplyInsets();
     }

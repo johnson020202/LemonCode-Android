@@ -221,9 +221,4 @@ final class XiaomiFocus {
         }
     }
 
-    /** 供界面展示的岛名称。 */
-    static String islandName(Context context) {
-        if (isXiaomi() && hasIsland()) return "超级岛";
-        return "实时动态";
-    }
 }

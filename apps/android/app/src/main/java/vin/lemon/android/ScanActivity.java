@@ -8,9 +8,14 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Insets;
 import android.media.Image;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -68,12 +73,42 @@ public final class ScanActivity extends Activity implements LifecycleOwner {
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE);
         previewView = findViewById(R.id.scan_preview);
         hint = findViewById(R.id.scan_hint);
+        applyScanInsets();
         findViewById(R.id.scan_cancel).setOnClickListener(view -> finish());
         findViewById(R.id.scan_gallery).setOnClickListener(view -> chooseGallery());
         BarcodeScannerOptions options = new BarcodeScannerOptions.Builder()
                 .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
                 .build();
         scanner = BarcodeScanning.getClient(options);
+    }
+
+    /**
+     * 扫码页是 edge-to-edge 的全屏取景；底部提示和按钮必须避开系统导航栏。
+     * 固定 padding 在不同导航模式/隐藏态下会遮住按钮，所以按真实 inset 追加。
+     */
+    private void applyScanInsets() {
+        View root = findViewById(R.id.scan_root);
+        View controls = findViewById(R.id.scan_controls);
+        int baseBottom = controls.getPaddingBottom();
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((view, insets) -> {
+                Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+                controls.setPadding(controls.getPaddingLeft(), controls.getPaddingTop(),
+                        controls.getPaddingRight(), baseBottom + bars.bottom);
+                return insets;
+            });
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                // 取景背景为黑色，状态栏和导航栏图标保持浅色。
+                controller.setSystemBarsAppearance(0,
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+            }
+            root.requestApplyInsets();
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(0);
+        }
     }
 
     @NonNull @Override public Lifecycle getLifecycle() {

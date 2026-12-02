@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/scan_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@android:color/black">
@@ -10,12 +11,13 @@
         android:layout_height="match_parent" />
 
     <LinearLayout
+        android:id="@+id/scan_controls"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
         android:orientation="vertical"
         android:padding="@dimen/space_standard"
-        android:paddingBottom="48dp">
+        android:paddingBottom="@dimen/space_standard">
 
         <TextView
             android:id="@+id/scan_hint"
