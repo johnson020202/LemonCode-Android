@@ -1064,7 +1064,7 @@ function SubagentForm({
           </FormFieldLabel>
           <div
             role="radiogroup"
-            className="relative inline-grid w-56 grid-cols-8 rounded-lg border border-input-border bg-input p-1"
+            className="relative inline-grid w-full max-w-56 grid-cols-8 rounded-lg border border-input-border bg-input p-1"
           >
             <span
               className="pointer-events-none absolute top-1 size-6 rounded-full border border-border-hover bg-surface shadow-xs transition-[left]"

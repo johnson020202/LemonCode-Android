@@ -158,15 +158,19 @@ function AppUsageLifetimeSummaryStrip({ snapshot }: { snapshot: AppUsageSnapshot
   ];
 
   return (
-    <section className="flex flex-col overflow-hidden rounded-xl bg-surface sm:flex-row sm:items-center">
+    <section className="grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-border sm:flex sm:flex-row sm:items-center sm:gap-0 sm:bg-surface">
       {items.map((item, index) => (
         <Fragment key={item.label}>
           {index > 0 ? (
             <div aria-hidden="true" className="hidden h-7 w-px bg-border sm:block" />
           ) : null}
-          <div className="min-w-0 flex-1 px-4 py-3 text-center">
+          <div
+            className={`min-w-0 flex-1 bg-surface px-3 py-3 text-center sm:px-4 ${index === items.length - 1 ? "col-span-2 sm:col-span-1" : ""}`}
+          >
             <div className="truncate text-ui-lg font-medium text-foreground">{item.value}</div>
-            <div className="mt-1 truncate text-ui-base text-foreground-subtle">{item.label}</div>
+            <div className="mt-1 truncate text-ui-sm text-foreground-subtle sm:text-ui-base">
+              {item.label}
+            </div>
           </div>
         </Fragment>
       ))}
@@ -217,7 +221,7 @@ function AppUsageRangeTabs({
     <Tabs
       value={range}
       onValueChange={(value) => onRangeChange(value as AppUsageRange)}
-      className="shrink-0"
+      className="max-w-full shrink-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       <TabsList className={USAGE_STATS_TABS_LIST_CLASS}>
         {APP_USAGE_RANGES.filter((option) => option !== "all").map((option) => (

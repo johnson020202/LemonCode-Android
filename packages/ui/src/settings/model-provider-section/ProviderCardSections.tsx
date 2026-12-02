@@ -339,7 +339,7 @@ export function ProviderApiKeySection({
       <Button
         type="button"
         variant="outline"
-        className="w-full justify-between"
+        className="h-auto min-h-9 w-full flex-wrap justify-between gap-x-3 gap-y-1 py-1.5 text-left"
         disabled={readOnly}
         onClick={() => setManagerOpen(true)}
       >

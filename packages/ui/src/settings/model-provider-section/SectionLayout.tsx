@@ -97,11 +97,11 @@ export function ModelProviderSectionLayout({
       */}
       <div className="rounded-xl border border-border bg-card md:overflow-clip">
         <div
-          className="grid min-h-0 grid-cols-[56px_minmax(0,1fr)] gap-0 md:min-h-[36rem] md:grid-cols-[224px_minmax(0,1fr)]"
+          className="grid min-h-0 grid-cols-1 gap-0 md:min-h-[36rem] md:grid-cols-[224px_minmax(0,1fr)]"
           data-model-provider-split-panel="true"
         >
           <div
-            className="min-w-0 border-r border-border"
+            className="min-w-0 border-b border-border md:border-r md:border-b-0"
             data-model-provider-navigation-scroll="true"
           >
             <ModelProviderSectionNavigation

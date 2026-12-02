@@ -339,14 +339,14 @@ export function UsageHeatmap({
   return (
     <div className="space-y-4">
       <div className="rounded-xl bg-surface px-3 py-3">
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <h3 className="min-w-0 truncate text-ui-base font-medium text-foreground">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+          <h3 className="text-ui-base font-medium text-foreground">
             {intl.formatMessage({ id: "settings.usage.heatmapTitle" })}
           </h3>
           <Tabs
             value={mode}
             onValueChange={(value) => setMode(value as TokenActivityMode)}
-            className="shrink-0"
+            className="max-w-full shrink-0 overflow-x-auto"
           >
             <TabsList className={USAGE_STATS_TABS_LIST_CLASS}>
               {TOKEN_ACTIVITY_MODES.map((option) => (

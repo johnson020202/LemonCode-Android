@@ -45,8 +45,8 @@ export function StorageCategoryDetail({
   const cleanability = perRoot[0]?.category?.cleanability ?? "none";
 
   return (
-    <div data-testid={TID_RESOURCE_MANAGER_STORAGE_DETAIL} className="space-y-3">
-      <div className="flex items-center gap-2">
+    <div data-testid={TID_RESOURCE_MANAGER_STORAGE_DETAIL} className="min-w-0 space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
           variant="ghost"
@@ -89,7 +89,7 @@ export function StorageCategoryDetail({
         <div key={root.id} className="overflow-hidden rounded-xl border border-card-border bg-card">
           <div className="flex items-center gap-2 border-b border-border bg-surface px-4 py-2 text-ui-caption">
             <span
-              className="min-w-0 flex-1 truncate font-mono text-foreground-subtle"
+              className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain touch-pan-x whitespace-nowrap font-mono text-foreground-subtle [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               title={root.path}
             >
               {root.path}

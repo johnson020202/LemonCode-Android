@@ -30,9 +30,12 @@ export function StorageDiskCard({
     group.volume?.mountPoint ?? intl.formatMessage({ id: "resourceManager.storage.disk" });
   const body = (
     <>
-      <div className="flex items-center gap-2 text-ui-base font-medium text-foreground">
+      <div className="flex min-w-0 items-center gap-2 text-ui-base font-medium text-foreground">
         <HardDrive className="size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
-        <span className="truncate" title={label}>
+        <span
+          className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain touch-pan-x whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:truncate"
+          title={label}
+        >
           {label}
         </span>
       </div>
@@ -98,12 +101,14 @@ export function StorageDiskCard({
               className="flex items-center gap-2 text-ui-caption"
             >
               <span
-                className="min-w-0 flex-1 truncate font-mono text-foreground-subtle"
+                className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain touch-pan-x whitespace-nowrap font-mono text-foreground-subtle [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 title={root.path}
               >
                 {root.path}
               </span>
-              <span className="tabular-nums text-foreground">{formatBytes(root.bytes)}</span>
+              <span className="shrink-0 tabular-nums text-foreground">
+                {formatBytes(root.bytes)}
+              </span>
             </li>
           ))}
         </ul>
@@ -111,7 +116,7 @@ export function StorageDiskCard({
     </>
   );
   const className = cn(
-    "w-full rounded-xl border border-card-border bg-card p-4 text-left",
+    "w-full min-w-0 overflow-hidden rounded-xl border border-card-border bg-card p-4 text-left",
     selectable && "cursor-pointer transition-colors hover:bg-surface-hover",
     selected && selectable && "bg-card-selected border-brand",
   );

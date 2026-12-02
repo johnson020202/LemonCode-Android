@@ -135,7 +135,7 @@ export function StorageSection({
   }
 
   return (
-    <div data-testid={TID_RESOURCE_MANAGER_STORAGE_SECTION} className="space-y-4">
+    <div data-testid={TID_RESOURCE_MANAGER_STORAGE_SECTION} className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="min-w-0">
           <div className="text-ui-caption text-foreground-subtle">
@@ -191,8 +191,8 @@ export function StorageSection({
         </div>
       ) : null}
 
-      <div className="grid gap-3 lg:grid-cols-[320px_minmax(0,1fr)]">
-        <div className="space-y-3">
+      <div className="grid min-w-0 gap-3 lg:grid-cols-[320px_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-3">
           {groups.map((group, index) => (
             <StorageDiskCard
               key={group.key}

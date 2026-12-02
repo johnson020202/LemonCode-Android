@@ -1,10 +1,31 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { registerHooks } from "node:module";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Button } from "../components/ui/button.js";
-import { Input } from "../components/ui/input.js";
-import { SettingsRow, ThemeSelect } from "./SettingsPageParts.js";
+import { SHORTCUT_COMMANDS } from "@lcode/shared";
+
+// Node 的源码测试不经过 Vite；provider 图标等静态资产在这里等价为 URL 字符串模块。
+registerHooks({
+  load(url, context, nextLoad) {
+    if (/\.(?:gif|jpe?g|png|webp|svg)$/.test(url)) {
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: `export default ${JSON.stringify(url)};`,
+      };
+    }
+    return nextLoad(url, context);
+  },
+});
+
+const { Button } = await import("../components/ui/button.js");
+const { Input } = await import("../components/ui/input.js");
+const { TooltipProvider } = await import("../components/ui/tooltip.js");
+const { LCodeIntlProvider } = await import("../i18n/IntlProvider.js");
+const { ModelProviderSectionLayout } = await import("./model-provider-section/SectionLayout.js");
+const { ShortcutBindingRow } = await import("./ShortcutBindingRow.js");
+const { SettingsRow, ThemeSelect } = await import("./SettingsPageParts.js");
 
 // SSR/元素接线回归不测几何；320px + 导航 rail、大字号和滚动命中由浏览器 fixture 验收。
 for (const controlLayout of ["default", "wide"] as const) {
@@ -76,4 +97,98 @@ test("settings height inherits the window frame and keeps separate navigation/co
     assert.match(owner, /\bmin-h-0\b/);
     assert.match(owner, /\boverflow-y-auto\b/);
   }
+});
+
+test("model provider split panel and navigation rail stack into a scrollable strip on mobile", () => {
+  const markup = renderToStaticMarkup(
+    <TooltipProvider>
+      <LCodeIntlProvider initialLocale="zh-CN">
+        <ModelProviderSectionLayout
+          description="Model providers"
+          refreshLabel="Refresh"
+          loadingLabel="Loading"
+          presetLoading={false}
+          customLoading={false}
+          onRefresh={() => {}}
+          addProviderLabel="Add provider"
+          onAddProvider={() => {}}
+          navigationGroups={[
+            {
+              id: "custom",
+              title: "Custom",
+              items: [
+                {
+                  type: "codingPlanLoading",
+                  key: "custom:demo",
+                  label: "Demo Provider",
+                  providerName: "Demo Provider",
+                },
+              ],
+            },
+          ]}
+          selectedNodeKey="custom:demo"
+          onSelectNavItem={() => {}}
+        >
+          <div>detail</div>
+        </ModelProviderSectionLayout>
+      </LCodeIntlProvider>
+    </TooltipProvider>,
+  );
+  assert.match(markup, /grid-cols-1[^"]*md:grid-cols-\[224px_minmax\(0,1fr\)\]/);
+  assert.match(markup, /overflow-x-auto[^"]*touch-pan-x/);
+  assert.match(markup, /Demo Provider/);
+});
+
+test("added model rows reserve a full-width horizontal scroll track on mobile", async () => {
+  const source = await readFile(
+    new URL("./model-provider-section/ProviderFormControls.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /flex flex-col gap-2 md:flex-row md:items-center/);
+  assert.match(source, /data-no-model-drag="true"/);
+  assert.match(source, /data-model-id-scroll="true"/);
+  assert.match(source, /overflow-x-auto overscroll-x-contain touch-pan-x whitespace-nowrap/);
+});
+
+test("shortcut binding rows stack cleanly on mobile without squeezing command labels", () => {
+  const markup = renderToStaticMarkup(
+    <LCodeIntlProvider initialLocale="zh-CN">
+      <ShortcutBindingRow
+        entry={SHORTCUT_COMMANDS.find((cmd) => cmd.id === "openCommandCenter")!}
+        commandLabel="打开命令中心"
+        bindings={["Mod+K"]}
+        isOverridden={false}
+        isRecording={false}
+        recording={null}
+        menuChannelUnavailable={false}
+        onRecord={() => {}}
+        onSteal={() => {}}
+        onClearAll={() => {}}
+      />
+    </LCodeIntlProvider>,
+  );
+  assert.match(markup, /\bflex-col\b[^"]*md:grid/);
+  assert.match(markup, /打开命令中心/);
+});
+
+test("storage breakdown constrains the disk card grid column with min-w-0", async () => {
+  const storageSection = await readFile(
+    new URL("../resource-manager/storage/StorageSection.tsx", import.meta.url),
+    "utf8",
+  );
+  const diskCard = await readFile(
+    new URL("../resource-manager/storage/StorageDiskCard.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(storageSection, /className="min-w-0 space-y-3"/);
+  assert.match(diskCard, /overflow-hidden rounded-xl/);
+  assert.match(diskCard, /overflow-x-auto overscroll-x-contain touch-pan-x whitespace-nowrap/);
+});
+
+test("usage heatmap header wraps tabs below title on narrow mobile widths", async () => {
+  const heatmapSource = await readFile(
+    new URL("./usage-stats/UsageHeatmap.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(heatmapSource, /mb-3 flex flex-wrap items-center justify-between/);
 });

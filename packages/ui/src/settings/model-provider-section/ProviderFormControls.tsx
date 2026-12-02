@@ -244,109 +244,120 @@ export function ModelRowInput({
   );
 
   return (
-    <div className="space-y-2 px-3 py-2">
-      <div className="flex items-center gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+    <div className="space-y-2 px-3 py-2.5">
+      <div className="flex flex-col gap-2 md:flex-row md:items-center">
+        {/* 窄屏给模型名称独立全宽横滑轨道，并标记 data-no-model-drag 防止左右滑看长名时误触拖拽排序。 */}
+        <div
+          data-no-model-drag="true"
+          data-model-id-scroll="true"
+          className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain touch-pan-x whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:overflow-hidden"
+        >
           <span
             data-testid={inputTestId}
-            className="min-w-0 truncate font-mono text-ui-base text-foreground"
+            className="inline-block font-mono text-ui-base text-foreground md:block md:truncate"
           >
             {model.modelId}
           </span>
-          <span
-            className="inline-flex h-5 max-w-20 shrink-0 items-center truncate rounded-md border border-border bg-surface px-1.5 font-mono text-ui-sm text-foreground-subtle"
-            aria-label={contextWindowAccessibleLabel}
-            title={contextWindowAccessibleLabel}
-          >
-            {contextWindowLabel}
-          </span>
-          {shouldShowModelVisionBadge(
-            model.modelId,
-            model.config.properties?.inputFormat?.supportsImage,
-            providerAccess,
-          ) ? (
-            <ModelInputCapabilityBadge />
-          ) : null}
         </div>
-        {shouldShowTestButton ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="shrink-0 p-0"
-            disabled={testDisabled}
-            title={intl.formatMessage({
-              id: providerEnabled
-                ? "settings.modelProvider.testModel"
-                : "settings.modelProvider.testModel.enableProviderFirst",
-            })}
-            onMouseDown={(event) => {
-              event.preventDefault();
-            }}
-            onClick={handleTest}
-          >
-            {testIcon}
-          </Button>
-        ) : null}
-        <ProviderModelMetadataDialog
-          onRestore={() => {
-            setDraftErrorField(null);
-            setCommitErrorMessage(null);
-            void editor
-              .restore()
-              .catch((error) =>
-                setCommitErrorMessage(error instanceof Error ? error.message : String(error)),
-              );
-          }}
-          mode="edit"
-          open={metadataDialogOpen}
-          draft={draft}
-          draftErrorMessage={draftErrorMessage}
-          draftErrorField={draftErrorField}
-          overrideFields={editor.overrides}
-          inheritedConfig={editor.inheritedConfig}
-          onOpenChange={handleMetadataDialogOpenChange}
-          onDraftChange={updateDraft}
-          onCommit={handleMetadataDialogCommit}
-          saving={metadataSaving}
-          modelConfigResolutionPending={editor.pending}
-          modelDefaultsLoaded={editor.defaultsLoaded}
-          onModelIdBlur={() => {
-            void editor.flush().catch(() => undefined);
-          }}
-          modelIdReadOnly={model.builtin}
-        />
-        {onDelete ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="shrink-0 text-foreground-subtle"
-            data-testid={deleteTestId}
-            aria-label={intl.formatMessage({ id: "settings.modelProvider.delete" })}
-            title={intl.formatMessage({ id: "settings.modelProvider.delete" })}
-            onMouseDown={(event) => {
-              // 输入框聚焦时点击删除会先触发 blur 保存，父层刷新后原按钮的 click 会丢失。
-              event.preventDefault();
-            }}
-            onClick={onDelete}
-          >
-            <Trash2 className="size-3.5" />
-          </Button>
-        ) : null}
-        {onEnabledChange ? (
-          <Switch
-            size="sm"
-            checked={model.config.enabled !== false}
-            aria-label={intl.formatMessage({
-              id:
-                model.config.enabled === false
-                  ? "settings.modelProvider.enableAction"
-                  : "settings.modelProvider.disableAction",
-            })}
-            onCheckedChange={onEnabledChange}
-          />
-        ) : null}
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 md:shrink-0 md:justify-end">
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span
+              className="inline-flex h-5 max-w-20 shrink-0 items-center truncate rounded-md border border-border bg-surface px-1.5 font-mono text-ui-sm text-foreground-subtle"
+              aria-label={contextWindowAccessibleLabel}
+              title={contextWindowAccessibleLabel}
+            >
+              {contextWindowLabel}
+            </span>
+            {shouldShowModelVisionBadge(
+              model.modelId,
+              model.config.properties?.inputFormat?.supportsImage,
+              providerAccess,
+            ) ? (
+              <ModelInputCapabilityBadge />
+            ) : null}
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {shouldShowTestButton ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="shrink-0 p-0"
+                disabled={testDisabled}
+                title={intl.formatMessage({
+                  id: providerEnabled
+                    ? "settings.modelProvider.testModel"
+                    : "settings.modelProvider.testModel.enableProviderFirst",
+                })}
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                }}
+                onClick={handleTest}
+              >
+                {testIcon}
+              </Button>
+            ) : null}
+            <ProviderModelMetadataDialog
+              onRestore={() => {
+                setDraftErrorField(null);
+                setCommitErrorMessage(null);
+                void editor
+                  .restore()
+                  .catch((error) =>
+                    setCommitErrorMessage(error instanceof Error ? error.message : String(error)),
+                  );
+              }}
+              mode="edit"
+              open={metadataDialogOpen}
+              draft={draft}
+              draftErrorMessage={draftErrorMessage}
+              draftErrorField={draftErrorField}
+              overrideFields={editor.overrides}
+              inheritedConfig={editor.inheritedConfig}
+              onOpenChange={handleMetadataDialogOpenChange}
+              onDraftChange={updateDraft}
+              onCommit={handleMetadataDialogCommit}
+              saving={metadataSaving}
+              modelConfigResolutionPending={editor.pending}
+              modelDefaultsLoaded={editor.defaultsLoaded}
+              onModelIdBlur={() => {
+                void editor.flush().catch(() => undefined);
+              }}
+              modelIdReadOnly={model.builtin}
+            />
+            {onDelete ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="shrink-0 text-foreground-subtle"
+                data-testid={deleteTestId}
+                aria-label={intl.formatMessage({ id: "settings.modelProvider.delete" })}
+                title={intl.formatMessage({ id: "settings.modelProvider.delete" })}
+                onMouseDown={(event) => {
+                  // 输入框聚焦时点击删除会先触发 blur 保存，父层刷新后原按钮的 click 会丢失。
+                  event.preventDefault();
+                }}
+                onClick={onDelete}
+              >
+                <Trash2 className="size-3.5" />
+              </Button>
+            ) : null}
+            {onEnabledChange ? (
+              <Switch
+                size="sm"
+                checked={model.config.enabled !== false}
+                aria-label={intl.formatMessage({
+                  id:
+                    model.config.enabled === false
+                      ? "settings.modelProvider.enableAction"
+                      : "settings.modelProvider.disableAction",
+                })}
+                onCheckedChange={onEnabledChange}
+              />
+            ) : null}
+          </div>
+        </div>
       </div>
     </div>
   );
