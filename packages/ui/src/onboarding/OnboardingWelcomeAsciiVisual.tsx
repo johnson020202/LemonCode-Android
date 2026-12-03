@@ -9,21 +9,19 @@ export function OnboardingWelcomeAsciiVisual() {
   return (
     <ThemeHeroVisual
       className="h-full min-h-0 rounded-xl"
-      contentClassName="flex h-full items-center justify-center"
+      contentClassName="flex h-full items-center justify-center px-4 py-6"
     >
       <div className="space-y-4 text-center">
         <div className="space-y-2">
           <p
             className={cn(
-              "whitespace-nowrap text-3xl font-semibold leading-[1.08] tracking-tight",
+              "text-ui-xl wrap-anywhere font-semibold leading-[1.08] tracking-tight",
               palette.heading,
             )}
           >
             {intl.formatMessage({ id: "projectSelector.heroTitle" })}
           </p>
-          <p
-            className={cn("mx-auto whitespace-nowrap text-ui-base leading-6", palette.description)}
-          >
+          <p className={cn("mx-auto text-ui-base wrap-anywhere leading-6", palette.description)}>
             {intl.formatMessage({ id: "projectSelector.heroDescription" })}
           </p>
         </div>

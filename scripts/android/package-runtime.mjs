@@ -7,8 +7,13 @@
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { promisify } from "node:util";
+import {
+  SERVER_CLI_PLUGINS,
+  SERVER_EXTRA_PLUGINS,
+  WEB_STAGING_PATH,
+} from "./runtime-package-contract.mjs";
 
 const run = promisify(execFile);
 const repoRoot = resolve(import.meta.dirname, "../..");
@@ -16,6 +21,20 @@ const repoRoot = resolve(import.meta.dirname, "../..");
 function encodedName(path) {
   // 扁平化到 nativeLibraryDir，文件名必须保持 lib*.so，且只含安全字符。
   return `lib${path.replace(/[^A-Za-z0-9]+/gu, "_")}_bin.so`;
+}
+
+function keepRuntimeFile(path) {
+  const name = basename(path);
+  return (
+    !name.endsWith(".map") &&
+    !name.startsWith("._") &&
+    name !== ".DS_Store" &&
+    name !== ".android-generated"
+  );
+}
+
+function keepPluginFile(path) {
+  return basename(path) !== "node_modules" && keepRuntimeFile(path);
 }
 
 export async function packageRuntimeForApk({ root = repoRoot } = {}) {
@@ -61,7 +80,11 @@ export async function packageRuntimeForApk({ root = repoRoot } = {}) {
   for (const name of await readdir(usr)) {
     // bin/lib 以 jniLibs 分发；etc/libexec 单独放进 usr/ 下。
     if (name === "bin" || name === "lib" || name === "etc" || name === "libexec") continue;
-    await cp(join(usr, name), join(dataRoot, name), { recursive: true, dereference: true });
+    await cp(join(usr, name), join(dataRoot, name), {
+      recursive: true,
+      dereference: true,
+      filter: keepRuntimeFile,
+    });
   }
   // 数据包结构必须与 AndroidRuntime 的读取路径一致：usr/etc、usr/libexec。
   await mkdir(join(dataRoot, "usr"), { recursive: true });
@@ -69,10 +92,11 @@ export async function packageRuntimeForApk({ root = repoRoot } = {}) {
     await cp(join(usr, name), join(dataRoot, "usr", name), {
       recursive: true,
       dereference: true,
+      filter: keepRuntimeFile,
     }).catch(() => {});
   }
   const runtimeBundle = resolve(root, ".android-tools/runtime-bundle");
-  await cp(runtimeBundle, join(dataRoot, "server"), { recursive: true });
+  await cp(runtimeBundle, join(dataRoot, "server"), { recursive: true, filter: keepRuntimeFile });
   await cp(
     resolve(root, "apps/lcode-cli/packages/cli/dist/lcode.cjs"),
     join(dataRoot, "server/lcode.cjs"),
@@ -81,32 +105,33 @@ export async function packageRuntimeForApk({ root = repoRoot } = {}) {
   // 启动时通过 entrypointDir()/packages/*-plugin 直接完成 seed，无需联网拉取。
   const serverPackagesDir = join(dataRoot, "server/packages");
   await mkdir(serverPackagesDir, { recursive: true });
-  for (const cliPlugin of [
-    "node-repl-host",
-    "browser-use-plugin",
-    "lemon-workflow-plugin",
-    "lcode-cua-plugin",
-  ]) {
-    await cp(resolve(root, "apps/lcode-cli/packages", cliPlugin), join(serverPackagesDir, cliPlugin), {
-      recursive: true,
-      filter: (src) => !src.includes("/node_modules") && !src.endsWith(".DS_Store"),
-    });
+  for (const cliPlugin of SERVER_CLI_PLUGINS) {
+    await cp(
+      resolve(root, "apps/lcode-cli/packages", cliPlugin),
+      join(serverPackagesDir, cliPlugin),
+      {
+        recursive: true,
+        filter: keepPluginFile,
+      },
+    );
   }
-  for (const extraPlugin of [
-    "lcode-guide-plugin",
-    "plugin-creator-plugin",
-    "skill-creator-plugin",
-    "lemon-video-studio-plugin",
-  ]) {
-    await cp(resolve(root, "config/builtin-plugins", extraPlugin), join(serverPackagesDir, extraPlugin), {
-      recursive: true,
-      filter: (src) => !src.includes("/node_modules") && !src.endsWith(".DS_Store"),
-    });
+  for (const extraPlugin of SERVER_EXTRA_PLUGINS) {
+    await cp(
+      resolve(root, "config/builtin-plugins", extraPlugin),
+      join(serverPackagesDir, extraPlugin),
+      {
+        recursive: true,
+        filter: keepPluginFile,
+      },
+    );
   }
-  await cp(resolve(root, "apps/android/app/src/main/assets/www"), join(dataRoot, "server/www"), {
+  await cp(resolve(root, WEB_STAGING_PATH), join(dataRoot, "server/www"), {
     recursive: true,
+    filter: keepRuntimeFile,
   });
-  await run("tar", ["-czf", join(assetsDir, "runtime-payload.tar"), "-C", dataRoot, "."]);
+  await run("tar", ["-czf", join(assetsDir, "runtime-payload.tar"), "-C", dataRoot, "."], {
+    env: { ...process.env, COPYFILE_DISABLE: "1" },
+  });
 
   const payload = await readFile(join(assetsDir, "runtime-payload.tar"));
   const manifest = {

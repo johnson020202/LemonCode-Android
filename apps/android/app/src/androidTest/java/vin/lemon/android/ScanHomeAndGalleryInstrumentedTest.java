@@ -6,6 +6,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.view.View;
+import android.widget.ScrollView;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -53,6 +54,35 @@ public final class ScanHomeAndGalleryInstrumentedTest {
         ScanPairingInstrumentedTest.clickNativeButton(main, "连接");
         ScanPairingInstrumentedTest.awaitNativeEditorError(main, "链接不完整或格式不正确");
         ScanPairingInstrumentedTest.clickNativeButton(main, "取消");
+    }
+
+    @Test public void scanControlsScrollToCancelInShortViewport() throws Exception {
+        MainActivity main = ScanPairingInstrumentedTest.launchMainActivity();
+        ScanActivity scanner = ScanPairingInstrumentedTest.launchScanner(main);
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            try {
+                ScrollView controls = scanner.findViewById(R.id.scan_controls);
+                // 在真实 Activity 布局上模拟键盘或横屏留下的短窗口，而不改设备设置。
+                int height = Math.round(120 * scanner.getResources().getDisplayMetrics().density)
+                        + controls.getPaddingTop() + controls.getPaddingBottom();
+                int width = Math.round(360 * scanner.getResources().getDisplayMetrics().density);
+                controls.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST));
+                controls.layout(0, 0, controls.getMeasuredWidth(), controls.getMeasuredHeight());
+                View gallery = scanner.findViewById(R.id.scan_gallery);
+                View cancel = scanner.findViewById(R.id.scan_cancel);
+                assertTrue(controls.canScrollVertically(1));
+                controls.scrollTo(0, gallery.getTop());
+                assertTrue("Gallery remains reachable", gallery.getTop() >= controls.getScrollY()
+                        && gallery.getBottom() <= controls.getScrollY()
+                        + controls.getHeight() - controls.getPaddingBottom() - controls.getPaddingTop());
+                controls.scrollTo(0, cancel.getBottom());
+                assertTrue("Cancel remains reachable", cancel.getBottom() <= controls.getScrollY()
+                        + controls.getHeight() - controls.getPaddingBottom() - controls.getPaddingTop());
+            } finally {
+                scanner.finish();
+            }
+        });
     }
 
     @Test public void galleryScreenshotIsRecognized() throws Exception {

@@ -167,8 +167,8 @@ function AppUsageLifetimeSummaryStrip({ snapshot }: { snapshot: AppUsageSnapshot
           <div
             className={`min-w-0 flex-1 bg-surface px-3 py-3 text-center sm:px-4 ${index === items.length - 1 ? "col-span-2 sm:col-span-1" : ""}`}
           >
-            <div className="truncate text-ui-lg font-medium text-foreground">{item.value}</div>
-            <div className="mt-1 truncate text-ui-sm text-foreground-subtle sm:text-ui-base">
+            <div className="text-ui-lg font-medium wrap-anywhere text-foreground">{item.value}</div>
+            <div className="mt-1 text-ui-sm wrap-anywhere text-foreground-subtle sm:text-ui-base">
               {item.label}
             </div>
           </div>

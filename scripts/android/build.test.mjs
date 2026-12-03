@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stageAssets } from "./build-web.mjs";
 import { compareFingerprints, watchedPaths } from "./check-parity.mjs";
+import { WEB_STAGING_PATH } from "./runtime-package-contract.mjs";
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "lemon-android-test-"));
@@ -21,10 +22,13 @@ test("packages exact shared assets without maps and includes truthful metadata/l
   const root = await fixture();
   try {
     const target = await stageAssets(root, { upstreamSha: "a".repeat(40) });
+    assert.equal(target, join(root, WEB_STAGING_PATH));
     assert.match(await readFile(join(target, "assets/app.js"), "utf8"), /shared = true/u);
     await assert.rejects(readFile(join(target, "assets/app.js.map")), { code: "ENOENT" });
     assert.equal(await readFile(join(target, "legal/LICENSE"), "utf8"), "LICENSE");
-    const metadata = JSON.parse(await readFile(join(target, "../android-build.json"), "utf8"));
+    const metadata = JSON.parse(
+      await readFile(join(root, "apps/android/app/src/main/assets/android-build.json"), "utf8"),
+    );
     assert.equal(metadata.fullFeatureParity, false);
     assert.equal(metadata.standalone, true);
     assert.equal(metadata.mode, "standalone-android");
@@ -44,6 +48,21 @@ test("never replaces unmarked user assets", async () => {
     await writeFile(join(target, "personal.txt"), "keep");
     await assert.rejects(stageAssets(root, {}), /unmarked/u);
     assert.equal(await readFile(join(target, "personal.txt"), "utf8"), "keep");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("migrates a marked legacy staging directory out of APK assets", async () => {
+  const root = await fixture();
+  try {
+    const previous = join(root, "apps/android/app/src/main/assets/www");
+    await mkdir(previous, { recursive: true });
+    await writeFile(join(previous, ".android-generated"), "generated-by-android-build\n");
+    await writeFile(join(previous, "index.html"), "<html>old</html>");
+    const next = await stageAssets(root, {});
+    await assert.rejects(readFile(join(previous, "index.html")), { code: "ENOENT" });
+    assert.match(await readFile(join(next, "index.html"), "utf8"), /real test fixture/u);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

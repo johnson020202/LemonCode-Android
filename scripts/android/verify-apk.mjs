@@ -9,9 +9,58 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
+import {
+  SERVER_CLI_PLUGINS,
+  SERVER_EXTRA_PLUGINS,
+  WEB_LEGAL_FILES,
+} from "./runtime-package-contract.mjs";
 
 const run = promisify(execFile);
 const repoRoot = resolve(import.meta.dirname, "../..");
+
+async function verifyRuntimePayload(path) {
+  const list = await run("tar", ["-tzf", path], { maxBuffer: 8 * 1024 * 1024 });
+  const entries = new Map(
+    list.stdout
+      .split("\n")
+      .filter(Boolean)
+      .map((file) => [file.replace(/^\.\//u, ""), file]),
+  );
+  const maps = [...entries.keys()].filter((file) => file.endsWith(".map"));
+  if (maps.length)
+    throw new Error(`Runtime payload contains source maps: ${maps.slice(0, 3).join(", ")}`);
+
+  const indexEntry = "server/www/index.html";
+  const required = [
+    indexEntry,
+    "server/entry-http.mjs",
+    "server/lcode.cjs",
+    ...WEB_LEGAL_FILES.map((file) => `server/www/legal/${file}`),
+    ...[...SERVER_CLI_PLUGINS, ...SERVER_EXTRA_PLUGINS].map(
+      (name) => `server/packages/${name}/.lcode-plugin/plugin.json`,
+    ),
+  ];
+  const missing = required.filter((file) => !entries.has(file));
+  if (missing.length)
+    throw new Error(`Runtime payload missing required entries: ${missing.join(", ")}`);
+
+  const { stdout: index } = await run("tar", ["-xOzf", path, entries.get(indexEntry)]);
+  if (!/<html[\s>]/iu.test(index)) throw new Error("Runtime payload index is not HTML");
+  const assets = new Set(
+    Array.from(
+      index.matchAll(/\b(?:src|href)=["'](?:\.\/|\/)?(assets\/[^"'?#]+)(?:[?#][^"']*)?["']/gu),
+      (match) => match[1],
+    ),
+  );
+  if (![...assets].some((file) => /\.m?js$/u.test(file))) {
+    throw new Error("Runtime payload index does not reference a local JavaScript asset");
+  }
+  const missingAssets = [...assets].filter((file) => !entries.has(`server/www/${file}`));
+  if (missingAssets.length) {
+    throw new Error(`Runtime payload missing Web entry assets: ${missingAssets.join(", ")}`);
+  }
+  return assets.size;
+}
 
 export async function inspectApk(apkPath) {
   const work = await mkdtemp(join(tmpdir(), "lcode-apk-"));
@@ -20,7 +69,9 @@ export async function inspectApk(apkPath) {
     const manifest = JSON.parse(
       await readFile(join(work, "assets/runtime/runtime-manifest.json"), "utf8"),
     );
-    const entries = await run("unzip", ["-Z1", apkPath]).then(({ stdout }) => stdout.split("\n"));
+    const entries = await run("unzip", ["-Z1", apkPath], { maxBuffer: 8 * 1024 * 1024 }).then(
+      ({ stdout }) => stdout.split("\n"),
+    );
     const native = new Set(entries.filter((entry) => entry.startsWith("lib/")));
     const missing = manifest.links
       .map((link) => `lib/arm64-v8a/${link.soname}`)
@@ -31,16 +82,18 @@ export async function inspectApk(apkPath) {
     if (!entries.includes("assets/runtime/runtime-payload.tar")) {
       throw new Error("APK is missing the runtime data payload");
     }
-    if (!entries.includes("assets/www/index.html")) {
-      throw new Error("APK is missing the shared web client");
+    if (entries.some((entry) => entry.startsWith("assets/www/"))) {
+      throw new Error("Duplicate APK Web assets: frontend belongs only in runtime payload");
     }
     const maps = entries.filter((entry) => entry.endsWith(".map"));
     if (maps.length) throw new Error(`APK contains source maps: ${maps.slice(0, 3).join(", ")}`);
-    const payload = await readFile(join(work, "assets/runtime/runtime-payload.tar"));
+    const payloadPath = join(work, "assets/runtime/runtime-payload.tar");
+    const payload = await readFile(payloadPath);
     const digest = createHash("sha256").update(payload).digest("hex");
     if (digest !== manifest.payloadSha256) {
       throw new Error("Runtime payload digest does not match its manifest");
     }
+    const webEntryAssets = await verifyRuntimePayload(payloadPath);
     const metadataPath = join(work, "assets/android-build.json");
     let metadata = null;
     try {
@@ -56,6 +109,7 @@ export async function inspectApk(apkPath) {
       nativeLibs: manifest.nativeLibs,
       linkedFiles: manifest.links.length,
       payloadBytes: manifest.payloadBytes,
+      webEntryAssets,
       payloadSha256: digest,
       metadata,
     };

@@ -384,8 +384,9 @@ export function MobilePairingPage({
 
 function PairingShell({ children }: { children: ReactNode }) {
   return (
-    <div className="h-dvh min-h-dvh w-screen bg-background text-foreground">
-      <div className="mx-auto flex h-full w-full max-w-lg items-center px-4">
+    <div className="bg-background text-foreground">
+      {/* 卡片超高时让文档增加高度，避免在固定容器内居中切掉顶部。 */}
+      <div className="mx-auto flex min-h-dvh w-full max-w-lg items-center px-4 py-4">
         <section className="w-full rounded-xl border border-card-border bg-card p-5">
           {children}
         </section>

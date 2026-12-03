@@ -585,15 +585,14 @@ function ExternalAgentImportDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="h-[min(84vh,640px)] max-h-[calc(100vh-2rem)] max-w-2xl overflow-hidden rounded-2xl p-0">
-        <div className="flex h-full min-h-0 min-w-0 flex-col">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-hidden p-4 sm:p-5">
+      <DialogContent className="h-[min(84dvh,640px)] max-h-[calc(100dvh-2rem)] max-w-2xl grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl p-0">
+        {/* 矮屏的来源筛选及导入动作可能占满高度，改由整体滚动保证资源列表仍可达。 */}
+        <div className="min-h-0 min-w-0 overflow-y-auto overscroll-contain [@media(min-height:40rem)]:overflow-hidden">
+          <div className="flex min-w-0 flex-col gap-4 p-4 sm:p-5 [@media(min-height:40rem)]:h-full [@media(min-height:40rem)]:min-h-0">
             <DialogHeader className="shrink-0 sm:-mt-1">
               <div className="flex flex-col gap-3 pr-8 sm:flex-row sm:items-center sm:justify-between">
-                <DialogTitle className="flex min-w-0 items-center text-ui-lg">
-                  <span className="min-w-0 truncate">
-                    {intl.formatMessage({ id: `settings.${category}.import.title` })}
-                  </span>
+                <DialogTitle className="min-w-0 text-ui-lg wrap-anywhere">
+                  {intl.formatMessage({ id: `settings.${category}.import.title` })}
                 </DialogTitle>
                 {step === "selection" && !loading && discovery?.agents.length ? (
                   <div className="flex shrink-0 items-center gap-2">
@@ -621,8 +620,8 @@ function ExternalAgentImportDialog({
               </div>
             </DialogHeader>
 
-            <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-card">
-              <div className="h-full overflow-auto p-3">
+            <div className="min-w-0 rounded-xl border border-border bg-card [@media(min-height:40rem)]:min-h-0 [@media(min-height:40rem)]:flex-1">
+              <div className="p-3 [@media(min-height:40rem)]:h-full [@media(min-height:40rem)]:overflow-auto">
                 {displayError ? (
                   <div className="mb-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-ui-base text-foreground">
                     {displayError}

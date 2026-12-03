@@ -3,8 +3,14 @@ package vin.lemon.android;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.net.Uri;
+import android.os.Build;
 import android.provider.Settings;
+
+import androidx.core.content.pm.PackageInfoCompat;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -17,6 +23,8 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
@@ -124,8 +132,8 @@ final class Updater {
         }
     }
 
-    static void check(Activity activity, Callback callback) {
-        if (!CHECK_IN_FLIGHT.compareAndSet(false, true)) return;
+    static boolean check(Activity activity, Callback callback) {
+        if (!CHECK_IN_FLIGHT.compareAndSet(false, true)) return false;
         new Thread(() -> {
             HttpURLConnection connection = null;
             try {
@@ -153,6 +161,7 @@ final class Updater {
                 if (connection != null) connection.disconnect();
             }
         }, "lcode-update-check").start();
+        return true;
     }
 
     /** 返回 false 表示已有下载在飞行中；调用方不要再创建等待回调的进度框。 */
@@ -267,6 +276,39 @@ final class Updater {
         }
     }
 
+    /** 使用当前签名者集合，不以 Debug 或 Release 构建类型推定签名，也不把历史证书当当前签名。 */
+    static <T> boolean isCompatibleArchive(String installedPackage, long installedCode, T[] installedSigners,
+                                            String archivePackage, long archiveCode, T[] archiveSigners) {
+        return installedPackage.equals(archivePackage) && archiveCode > installedCode
+                && installedSigners != null && installedSigners.length > 0 && archiveSigners != null
+                && new HashSet<>(Arrays.asList(installedSigners)).equals(
+                        new HashSet<>(Arrays.asList(archiveSigners)));
+    }
+
+    @SuppressWarnings("deprecation")
+    private static Signature[] currentSigners(PackageInfo info) {
+        if (Build.VERSION.SDK_INT >= 28) {
+            return info.signingInfo == null ? null : info.signingInfo.getApkContentsSigners();
+        }
+        return info.signatures;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static boolean canInstallArchive(Activity activity, File apk) {
+        PackageManager packages = activity.getPackageManager();
+        int flags = Build.VERSION.SDK_INT >= 28
+                ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+        try {
+            PackageInfo installed = packages.getPackageInfo(activity.getPackageName(), flags);
+            PackageInfo archive = packages.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
+            return archive != null && isCompatibleArchive(installed.packageName,
+                    PackageInfoCompat.getLongVersionCode(installed), currentSigners(installed),
+                    archive.packageName, PackageInfoCompat.getLongVersionCode(archive), currentSigners(archive));
+        } catch (PackageManager.NameNotFoundException exception) {
+            return false;
+        }
+    }
+
     /**
      * 交给系统安装器。Android 8+ 需要 REQUEST_INSTALL_PACKAGES 且用户可能要先授权；
      * 未授权时引导到系统设置，而不是静默失败。
@@ -274,6 +316,11 @@ final class Updater {
     static void install(Activity activity, File apk) {
         if (!apk.isFile() || apk.length() == 0) {
             toast(activity, "更新包不存在，请重新下载");
+            return;
+        }
+        // 文件名、tag 和摘要都不能替代 APK 自己的包名与安装码。
+        if (!canInstallArchive(activity, apk)) {
+            toast(activity, activity.getString(R.string.update_incompatible_apk));
             return;
         }
         if (android.os.Build.VERSION.SDK_INT >= 26

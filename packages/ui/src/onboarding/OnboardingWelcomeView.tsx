@@ -8,8 +8,9 @@ export function OnboardingWelcomeView(props: { onStart: () => void; onOpenMigrat
   const { intl } = useLCodeIntl();
 
   return (
-    <div className="flex h-full min-h-0">
-      <div className="flex w-1/2 flex-col px-8 py-8">
+    // 窄屏优先展示真实操作，装饰预览保留在操作之后并共用同一个滚动区。
+    <div className="flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain md:flex-row">
+      <div className="flex min-w-0 shrink-0 flex-col gap-4 px-4 pt-12 pb-4 md:w-1/2 md:px-8 md:py-8">
         <div className="space-y-6">
           <div className="inline-flex items-center rounded-full border border-border bg-background-alt px-3 py-1 text-ui-base text-foreground-subtle">
             {intl.formatMessage({ id: "onboarding.welcome.eyebrow" })}
@@ -24,7 +25,7 @@ export function OnboardingWelcomeView(props: { onStart: () => void; onOpenMigrat
             >
               <LCodeAboutLogo className="h-auto w-8" />
             </div>
-            <div className="text-4xl font-bold tracking-tight text-foreground">
+            <div className="text-ui-xl font-bold tracking-tight text-foreground">
               {intl.formatMessage({ id: "onboarding.welcome.title" })}
             </div>
           </div>
@@ -35,7 +36,7 @@ export function OnboardingWelcomeView(props: { onStart: () => void; onOpenMigrat
             <Button
               type="button"
               size="lg"
-              className="h-10 w-full justify-between text-ui-base"
+              className="h-auto min-h-10 w-full justify-between py-2 text-left text-ui-base whitespace-normal wrap-anywhere"
               onClick={props.onStart}
             >
               {intl.formatMessage({ id: "onboarding.welcome.start" })}
@@ -45,7 +46,7 @@ export function OnboardingWelcomeView(props: { onStart: () => void; onOpenMigrat
               type="button"
               size="lg"
               variant="outline"
-              className="h-10 w-full justify-between text-ui-base"
+              className="h-auto min-h-10 w-full justify-between py-2 text-left text-ui-base whitespace-normal wrap-anywhere"
               onClick={props.onOpenMigration}
             >
               {intl.formatMessage({ id: "onboarding.welcome.migrate" })}
@@ -59,7 +60,7 @@ export function OnboardingWelcomeView(props: { onStart: () => void; onOpenMigrat
         </div>
       </div>
 
-      <div className="flex w-1/2 flex-col p-2 pl-0">
+      <div className="flex min-h-40 min-w-0 shrink-0 flex-col p-2 md:w-1/2 md:pl-0">
         <OnboardingWelcomeAsciiVisual />
       </div>
     </div>

@@ -8,7 +8,7 @@ APK 内自带 Node 运行时、上游本地服务端、Agent 与共享 Web 客�
 
 ## 组件所有者
 
-- `apps/android`：唯一 Activity、运行时解包、符号链接、启动与停止、WebView 容器与 SAF 上传。
+- `apps/android`：首页与扫码 Activity、运行时解包、符号链接、启动与停止、WebView 容器与 SAF 上传。
 - `scripts/android/`：可复现构建（Web → 服务端 bundle → Agent → Termux 运行时 → APK 资源）。
 - 运行时二进制来自 Termux 官方 apt 源，按 apt 索引逐包校验 SHA-256；不下载任意脚本执行。
 - 会话/任务事实由本机上游服务端与其 Agent 进程持有，不存在第二套状态。
@@ -24,15 +24,33 @@ node scripts/android/build-standalone.mjs
 node scripts/android/verify-apk.mjs
 ```
 
-`build-standalone.mjs` 幂等：Web 产物、服务端 bundle、Agent CLI、Termux 包、精简运行时、jniLibs 与 assets 都会重建。生成目录（`.android-tools/`、`jniLibs/`、`assets/runtime/`、`assets/www/`）不入库。
+`build-standalone.mjs` 幂等：Web 产物、服务端 bundle、Agent CLI、Termux 包、精简运行时、jniLibs 与 assets 都会重建。Web 构建暂存于 `.android-tools/web-assets/www`，APK 只携带由本机服务实际读取的 `server/www`（位于运行时数据包内）。生成目录（`.android-tools/`、`jniLibs/`、`assets/runtime/`）不入库。
+
+## 移动 Web 回归
+
+安装工作区依赖后，执行：
+
+```sh
+pnpm --dir packages/web test:mobile:contract
+pnpm --dir packages/web exec playwright-core install --only-shell chromium
+pnpm --dir packages/web test:mobile:layout
+```
+
+已安装 Chrome 时可用 `LCODE_TEST_BROWSER_PATH` 指定可执行文件并跳过浏览器下载。浏览器回归使用回环 Vite 和隔离 fixture，不需要真实 Host、账户或手机。
 
 ## 自动构建
 
-- `.github/workflows/android-build.yml`：push main / PR / 手动触发；跑脚本测试、`pnpm typecheck`、`pnpm lint`、架构检查、移动端契约测试、独立运行时构建、Gradle 单测/lint/打包，并校验 APK 内容后上传 artifact。
-- `.github/workflows/android-upstream-sync.yml`：每 30 分钟检查上游 `lemon-casino/LemonCode` main，用普通 merge 保留 Android 适配，冲突即失败且不推送；成功后显式调用构建流程。
+- `.github/workflows/android-build.yml`：push main / PR / 手动触发；跑脚本测试、`pnpm typecheck`、`pnpm lint`、架构检查、移动端契约测试、Chromium 布局回归、独立运行时构建、Gradle 单测/lint/打包，并校验 APK 内容后上传 artifact。
+- `.github/workflows/android-upstream-sync.yml`：按 `17 */6 * * *`（UTC，每六小时的第 17 分钟）检查上游 `lemon-casino/LemonCode` main，用普通 merge 保留 Android 适配，冲突即失败且不推送；成功后显式调用构建流程。
 - 轮询无法保证“每次上游 push 立即构建”；严格实时需上游仓库接入 workflow 或 webhook。
-- 当前仓库：`johnson020202/LemonCode-Android`（私有）。
+- 当前仓库：`johnson020202/LemonCode-Android`。
 - `.github/workflows/android-release.yml`：打 `android-v*` tag 或手动运行会产出**固定密钥签名**的 release APK，并按需创建 GitHub Release。密钥保存在仓库 Secrets（`ANDROID_KEYSTORE_BASE64` 等），缺少任一项即失败，绝不回退 debug 证书。
+
+## Android 版本与覆盖升级
+
+- 本地 Gradle 和 Web 构建资源共同读取 `apps/android/version.json`；不改上游 `package.json` 的客户端版本。
+- 正式签名工作流的 tag 形如 `android-vMAJOR.MINOR.PATCH[.REVISION]`。后三段各占两位，第四段可省略，存在时必须非零；`5.4.6.1 → 5040601`、`5.4.9 → 5040900`、`5.4.10 → 5041000`。复用同一应用 ID、签名且版本码增加才可覆盖升级。
+- 手动签名可为特殊迁移显式成对传入版本名和版本码；都留空用项目默认值。手动发布 Release 必须打开 `publish_release`。CI Debug 使用独立包名 `vin.lemon.android.plus.ci` 和深链 scheme `lcodeplusci`，时间编号不干扰正式共存版。独立 CI 工件不使用默认发布通道；历史共存包（包括 Debug 签名版本）保留检查和同签名覆盖升级。交给系统安装器前核对 APK 的包名、递增的实际安装码及当前签名证书。
 
 ## 已验证（2026-10-25）
 

@@ -151,7 +151,7 @@ function SettingsUsageProviderTabs({
       id: "app" as const,
       label: intl.formatMessage({ id: "settings.usage.tab.appUsage" }),
     },
-    ...codingPlanSources.map((source, index) => ({
+    ...codingPlanSources.map((source) => ({
       id: createSettingsUsageCodingPlanTabId(source.id),
       label: resolveSettingsUsageCodingPlanTabLabel({
         defaultLabel: intl.formatMessage({
@@ -159,7 +159,6 @@ function SettingsUsageProviderTabs({
         }),
         hasMultiplePersonalSources:
           codingPlanSources.filter((item) => !isTeamCodingPlanUsageSource(item)).length > 1,
-        index,
         source,
       }),
     })),
@@ -170,7 +169,7 @@ function SettingsUsageProviderTabs({
       : activeTab;
 
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
       {tabItems.map((item) => (
         <SegmentPill
           key={item.id}
@@ -203,7 +202,6 @@ function resolveSettingsUsageCodingPlanTabLabel({
 }: {
   defaultLabel: string;
   hasMultiplePersonalSources: boolean;
-  index: number;
   source: CodingPlanUsageSource;
 }): string {
   if (isTeamCodingPlanUsageSource(source)) {

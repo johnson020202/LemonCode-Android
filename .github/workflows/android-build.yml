@@ -25,6 +25,9 @@ jobs:
     env:
       NODE_OPTIONS: --max-old-space-size=6144
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      # 时间版本码和 runner 的 debug 密钥不与正式共存版争用安装身份。
+      ANDROID_APPLICATION_ID: vin.lemon.android.plus.ci
+      ANDROID_OAUTH_SCHEME: lcodeplusci
     steps:
       - uses: actions/checkout@v7
         with:
@@ -64,7 +67,11 @@ jobs:
           pnpm lint
           pnpm architecture:check --changed
       - name: Mobile client contract tests
-        run: node --test packages/web/test/pairingCredentialStore.test.mjs packages/web/test/pairingFrames.test.mjs packages/web/test/mirrorReconnect.test.mjs
+        run: pnpm --dir packages/web test:mobile:contract
+      - name: Mobile layout browser smoke tests
+        run: |
+          pnpm --dir packages/web exec playwright-core install --with-deps --only-shell chromium
+          pnpm --dir packages/web test:mobile:layout
       - name: Set build version
         run: |
           node -e 'const fs=require("node:fs");const p=require("./package.json");const code=Math.floor(Date.now()/1000)-1704067200;fs.appendFileSync(process.env.GITHUB_ENV,`ANDROID_VERSION_NAME=${p.version}-android\nANDROID_VERSION_CODE=${code}\n`);'

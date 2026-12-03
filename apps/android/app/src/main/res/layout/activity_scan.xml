@@ -10,41 +10,44 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <LinearLayout
+    <ScrollView
         android:id="@+id/scan_controls"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:orientation="vertical"
-        android:padding="@dimen/space_standard"
-        android:paddingBottom="@dimen/space_standard">
-
-        <TextView
-            android:id="@+id/scan_hint"
-            style="@style/Text.LemonCode"
+        android:layout_gravity="bottom">
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#99000000"
-            android:padding="@dimen/space_standard"
-            android:text="@string/scan_hint"
-            android:textAlignment="center"
-            android:accessibilityLiveRegion="polite" />
+            android:orientation="vertical"
+            android:padding="@dimen/space_standard">
 
-        <!-- 相册是主要出路（相机被拒时仍可用），取消降为次级，避免两个同权重灰块。 -->
-        <Button
-            android:id="@+id/scan_gallery"
-            style="@style/Button.LemonCode"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_standard"
-            android:text="@string/scan_from_gallery" />
+            <TextView
+                android:id="@+id/scan_hint"
+                style="@style/Text.LemonCode"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="#99000000"
+                android:padding="@dimen/space_standard"
+                android:text="@string/scan_hint"
+                android:textAlignment="center"
+                android:accessibilityLiveRegion="polite" />
 
-        <Button
-            android:id="@+id/scan_cancel"
-            style="@style/Button.LemonCode.Secondary"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_small"
-            android:text="@string/scan_cancel" />
-    </LinearLayout>
+            <!-- 相册是主要出路（相机被拒时仍可用），取消降为次级，避免两个同权重灰块。 -->
+            <Button
+                android:id="@+id/scan_gallery"
+                style="@style/Button.LemonCode"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_standard"
+                android:text="@string/scan_from_gallery" />
+
+            <Button
+                android:id="@+id/scan_cancel"
+                style="@style/Button.LemonCode.Secondary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_small"
+                android:text="@string/scan_cancel" />
+        </LinearLayout>
+    </ScrollView>
 </FrameLayout>

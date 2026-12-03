@@ -1,5 +1,5 @@
 // 一条命令生成可独立运行的 Android APK 所需全部产物：
-//   1) 共享 Web 生产构建 → assets/www
+//   1) 共享 Web 生产构建 → .android-tools/web-assets/www → payload 中的 server/www
 //   2) 本机服务端 bundle + 内置 Provider 配置
 //   3) 上游 Agent CLI（lcode.cjs）
 //   4) Termux aarch64 运行时（校验 SHA-256）→ 精简 → jniLibs + assets 数据包

@@ -12,9 +12,10 @@ test("automation custom repeat dialog stays inside the phone viewport", async ()
 });
 
 test("onboarding wizard body scrolls instead of clipping on short screens", async () => {
-  const source = await read("./onboarding/OnboardingDialog.tsx");
-  assert.match(source, /h-\[calc\(100dvh-6rem\)\]/);
-  assert.match(source, /min-h-0 flex-1 overflow-y-auto overscroll-contain/);
+  const source = await read("./onboarding/OnboardingDialogParts.tsx");
+  assert.match(source, /h-\[calc\(100dvh-2rem\)\]/);
+  assert.match(source, /flex-1 flex-col gap-5 overflow-y-auto overscroll-contain/);
+  assert.match(source, /\[@media\(min-height:40rem\)\]:overflow-y-auto/);
 });
 
 test("data base dir control does not force 320px on narrow screens", async () => {

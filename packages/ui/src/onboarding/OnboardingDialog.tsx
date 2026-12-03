@@ -9,9 +9,10 @@ import { getPathLeaf } from "@/lib/path.js";
 import { logger } from "@/logger.js";
 import {
   getOnboardingStepMessageKey,
-  OnboardingWizardSidebar,
+  ONBOARDING_DIALOG_LAYOUT,
+  ONBOARDING_STEP_ORDER,
+  OnboardingWizardLayout,
   OnboardingWizardFooter,
-  OnboardingWizardHeader,
   type OnboardingView,
   type OnboardingWizardStep,
 } from "@/onboarding/OnboardingDialogParts.js";
@@ -34,18 +35,6 @@ import { useServices } from "@/hooks/useServices.js";
 import { useExternalAgentImportCategoryState } from "@/settings/ExternalAgentImportDialog.js";
 
 export { shouldAutoScanOnboardingSessions } from "@/onboarding/useOnboardingMigration.js";
-
-const ONBOARDING_STEP_ORDER: OnboardingWizardStep[] = [
-  "session",
-  "skills-import",
-  "mcp-import",
-  // 插件导入步骤未启用。
-  // "plugins-import",
-  "commands-import",
-  "agents-file",
-
-  "migration",
-];
 
 export function OnboardingDialog(props: {
   workspacePath?: string;
@@ -87,16 +76,6 @@ export function OnboardingDialog(props: {
     workspacePath: props.workspacePath,
     workspaceIdentity: props.workspaceIdentity,
   });
-  /*
-   * 插件导入步骤未启用。
-   * const pluginsImportState = useExternalAgentImportCategoryState({
-   *   category: "plugins",
-   *   enabled: view === "wizard" && wizardStep === "plugins-import",
-   *   settingsSyncService,
-   *   workspacePath: props.workspacePath,
-   *   workspaceIdentity: props.workspaceIdentity,
-   * });
-   */
   const commandsImportState = useExternalAgentImportCategoryState({
     category: "commands",
     enabled: view === "wizard" && wizardStep === "commands-import",
@@ -415,17 +394,6 @@ export function OnboardingDialog(props: {
             workspacePath={props.workspacePath}
           />
         );
-      /*
-       * 插件导入步骤未启用。
-       * case "plugins-import":
-       *   return (
-       *     <OnboardingExternalAgentImportStep
-       *       category="plugins"
-       *       state={pluginsImportState}
-       *       workspacePath={props.workspacePath}
-       *     />
-       *   );
-       */
       case "commands-import":
         return (
           <OnboardingExternalAgentImportStep
@@ -466,10 +434,7 @@ export function OnboardingDialog(props: {
         }
       }}
     >
-      <DialogContent
-        className="h-[calc(100dvh-6rem)] max-w-4xl max-h-168 overflow-hidden rounded-2xl p-0"
-        showCloseButton
-      >
+      <DialogContent className={ONBOARDING_DIALOG_LAYOUT}>
         <DialogTitle className="sr-only">{dialogTitle}</DialogTitle>
         <DialogDescription className="sr-only">{dialogDescription}</DialogDescription>
 
@@ -482,13 +447,11 @@ export function OnboardingDialog(props: {
             }}
           />
         ) : (
-          <div className="flex h-full min-h-0 min-w-0">
-            <OnboardingWizardSidebar currentStep={wizardStep} />
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-5 overflow-hidden p-6">
-              <OnboardingWizardHeader title={dialogTitle} description={dialogDescription} />
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-                {renderWizardBody()}
-              </div>
+          <OnboardingWizardLayout
+            currentStep={wizardStep}
+            title={dialogTitle}
+            description={dialogDescription}
+            footer={
               <OnboardingWizardFooter
                 currentStep={wizardStep}
                 selectedWorkspaceCount={selectedWorkspaceCount}
@@ -501,8 +464,10 @@ export function OnboardingDialog(props: {
                 onFinish={settingsSync.actions.finish}
                 beginMigrationDisabled={beginMigrationDisabled}
               />
-            </div>
-          </div>
+            }
+          >
+            {renderWizardBody()}
+          </OnboardingWizardLayout>
         )}
       </DialogContent>
     </Dialog>

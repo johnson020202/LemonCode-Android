@@ -1,4 +1,5 @@
 import { AlertTriangle, InfoIcon } from "lucide-react";
+import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import { useLCodeIntl } from "@/i18n/IntlProvider.js";
 import { setPendingSettingsSection } from "@/lib/settingsNavigation.js";
@@ -18,35 +19,39 @@ export function UsageStatsErrorNotice({ error }: { error: string }) {
   return (
     // 参考 Plan Card teamUnavailable 的内联展示（InfoIcon + warning 文字），
     // 不加边框/背景容器，避免把业务状态提示渲染成独立错误条。
-    <div className="flex w-fit min-w-0 items-center gap-1.5 text-ui-base">
-      {usageErrorIsTeamPlanBusiness ? (
-        <InfoIcon className="size-3 shrink-0 text-warning" aria-hidden="true" />
-      ) : (
-        <AlertTriangle
-          className={
-            usageErrorIsCredential
-              ? "size-3 shrink-0 text-warning"
-              : "size-3 shrink-0 text-destructive"
-          }
-        />
-      )}
-      <span
-        className={
-          usageErrorIsTeamPlanBusiness
-            ? "min-w-0 truncate text-warning"
-            : usageErrorIsCredential
-              ? "min-w-0 truncate whitespace-nowrap text-foreground"
-              : "min-w-0 truncate whitespace-nowrap text-destructive"
-        }
-      >
-        {formatUsageErrorMessage(intl, "stats", error)}
-      </span>
+    // 统计内容列还要扣除手机导航 rail；错误不可撑开整个设置页或截断恢复说明。
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-ui-base">
+      <div className="flex min-w-0 max-w-full items-baseline gap-1.5">
+        {usageErrorIsTeamPlanBusiness ? (
+          <InfoIcon className="size-3 shrink-0 text-warning" aria-hidden="true" />
+        ) : (
+          <AlertTriangle
+            className={cn(
+              "size-3 shrink-0",
+              usageErrorIsCredential ? "text-warning" : "text-destructive",
+            )}
+            aria-hidden="true"
+          />
+        )}
+        <span
+          className={cn(
+            "min-w-0 wrap-anywhere",
+            usageErrorIsTeamPlanBusiness
+              ? "text-warning"
+              : usageErrorIsCredential
+                ? "text-foreground"
+                : "text-destructive",
+          )}
+        >
+          {formatUsageErrorMessage(intl, "stats", error)}
+        </span>
+      </div>
       {usageErrorIsCredential ? (
         <Button
           type="button"
           size="sm"
           variant="outline"
-          className="h-7 shrink-0 rounded-md bg-background"
+          className="h-auto min-h-7 min-w-0 max-w-full rounded-md bg-background py-1 whitespace-normal wrap-anywhere"
           onClick={() => setPendingSettingsSection("modelProvider")}
         >
           {intl.formatMessage({ id: "settings.usage.checkApiKey" })}

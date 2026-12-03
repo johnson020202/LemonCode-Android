@@ -77,7 +77,8 @@ export function AddMarketplaceSourceDialog({
       <DialogContent
         data-testid="plugin-store-add-source-dialog"
         className={cn(
-          "w-[min(420px,calc(100vw-2rem))] max-w-none transition-colors",
+          // 键盘或横屏时保留同一个表单，把错误、输入、提交都放在可滚动容器内。
+          "max-h-[calc(100dvh-2rem)] w-[min(420px,calc(100vw-2rem))] max-w-none grid-cols-[minmax(0,1fr)] overflow-y-auto overscroll-contain transition-colors",
           canPickPath && dragActive ? "border-border-hover bg-surface-hover" : "",
         )}
         onDragOver={
@@ -99,12 +100,12 @@ export function AddMarketplaceSourceDialog({
         }
         onDrop={canPickPath ? handleDrop : undefined}
       >
-        <DialogTitle className="text-ui-lg font-medium text-foreground">
+        <DialogTitle className="pr-9 text-ui-lg font-medium text-foreground">
           {intl.formatMessage({ id: "settings.plugins.marketplaces.add" })}
         </DialogTitle>
         {error ? (
           <div
-            className="max-h-[min(240px,40vh)] min-w-0 overflow-y-auto rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base whitespace-pre-wrap break-words text-destructive"
+            className="max-h-[min(240px,40dvh)] min-w-0 overflow-y-auto rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base whitespace-pre-wrap wrap-anywhere text-destructive"
             data-testid="plugin-store-add-source-error"
             role="alert"
           >
@@ -115,6 +116,7 @@ export function AddMarketplaceSourceDialog({
           type="text"
           data-testid="plugin-store-add-source-input"
           size="lg"
+          className="text-mobile-input-safe sm:text-ui-base"
           autoFocus
           aria-label={intl.formatMessage({ id: "settings.plugins.marketplaces.source" })}
           value={source}
@@ -145,12 +147,13 @@ export function AddMarketplaceSourceDialog({
             {intl.formatMessage({ id: "settings.plugins.marketplaces.dropHint" })}
           </p>
         ) : null}
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           {canPickPath ? (
             <Button
               type="button"
               variant="outline"
               size="lg"
+              className="h-auto min-h-9 min-w-0 max-w-full py-2 whitespace-normal wrap-anywhere"
               onClick={() => void handleChooseDirectory()}
             >
               <FolderOpen data-icon="inline-start" aria-hidden="true" />
@@ -162,6 +165,7 @@ export function AddMarketplaceSourceDialog({
             data-testid="plugin-store-add-source-submit"
             variant="default"
             size="lg"
+            className="h-auto min-h-9 min-w-0 max-w-full py-2 whitespace-normal wrap-anywhere"
             disabled={trimmedSource.length === 0 || adding}
             onClick={() => void handleAdd()}
           >

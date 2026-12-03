@@ -23,7 +23,6 @@ export function TaskActionMenuContent({
   disableTaskTargetActions = false,
   disablePinTaskAction = false,
   disabledReason,
-  hideMobileUnsupportedActions = false,
   Item,
   Separator,
   onTogglePinTask,
@@ -56,7 +55,6 @@ export function TaskActionMenuContent({
   disableTaskTargetActions?: boolean;
   disablePinTaskAction?: boolean;
   disabledReason?: string;
-  hideMobileUnsupportedActions?: boolean;
   Item: React.ComponentType<TaskActionMenuItemProps>;
   Separator: React.ComponentType<TaskActionMenuSeparatorProps>;
   onTogglePinTask: () => void;
@@ -133,19 +131,17 @@ export function TaskActionMenuContent({
         </Item>
       ) : null}
       <Separator />
-      {!hideMobileUnsupportedActions ? (
-        <Item
-          disabled={disableTaskActions}
-          title={disableTaskActions ? disabledReason : undefined}
-          onSelect={() => {
-            if (!disableTaskActions) {
-              onOpenTaskPathInFileManager();
-            }
-          }}
-        >
-          {fileManagerLabel}
-        </Item>
-      ) : null}
+      <Item
+        disabled={disableTaskActions}
+        title={disableTaskActions ? disabledReason : undefined}
+        onSelect={() => {
+          if (!disableTaskActions) {
+            onOpenTaskPathInFileManager();
+          }
+        }}
+      >
+        {fileManagerLabel}
+      </Item>
       <Item
         disabled={disableTaskActions}
         title={disableTaskActions ? disabledReason : undefined}

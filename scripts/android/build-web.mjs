@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
 import { cp, lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { resolve, join } from "node:path";
+import { dirname, resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkParity } from "./check-parity.mjs";
+import { androidBuildVersion } from "./version.mjs";
+import { WEB_LEGAL_FILES, WEB_STAGING_PATH } from "./runtime-package-contract.mjs";
 
 export const repoRoot = resolve(import.meta.dirname, "../..");
 const markerName = ".android-generated";
@@ -24,38 +26,42 @@ async function rejectLinks(path) {
     for (const entry of await readdir(path)) await rejectLinks(join(path, entry));
 }
 
+async function discardGeneratedStage(path) {
+  try {
+    await lstat(path);
+  } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw error;
+  }
+  await rejectLinks(path);
+  if (
+    (await readFile(join(path, markerName), "utf8").catch(() => "")) !==
+    "generated-by-android-build\n"
+  ) {
+    throw new Error("Refusing to replace unmarked Android asset directory");
+  }
+  await rm(path, { recursive: true });
+}
+
 export async function stageAssets(root, metadata) {
   const source = resolve(root, "packages/web/dist");
   const assets = resolve(root, "apps/android/app/src/main/assets");
-  const target = resolve(assets, "www");
+  const target = resolve(root, WEB_STAGING_PATH);
   if (!(await readFile(join(source, "index.html"), "utf8")).includes("<html"))
     throw new Error("Missing real Web build");
   await rejectLinks(source);
   await mkdir(assets, { recursive: true });
   await rejectLinks(assets);
-  let existing = false;
-  try {
-    await lstat(target);
-    existing = true;
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-  }
-  if (existing) {
-    if (
-      (await readFile(join(target, markerName), "utf8").catch(() => "")) !==
-      "generated-by-android-build\n"
-    ) {
-      throw new Error("Refusing to replace unmarked Android asset directory");
-    }
-    await rm(target, { recursive: true });
-  }
+  // Migration deletes only the staging tree previously marked as generated, never user assets.
+  await discardGeneratedStage(join(assets, "www"));
+  await discardGeneratedStage(target);
+  await mkdir(dirname(target), { recursive: true });
   await mkdir(target);
   await writeFile(join(target, markerName), "generated-by-android-build\n");
   await cp(source, target, { recursive: true, filter: (path) => !path.endsWith(".map") });
   const legal = join(target, "legal");
   await mkdir(legal, { recursive: true });
-  for (const name of ["LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.md"])
-    await cp(join(root, name), join(legal, name));
+  for (const name of WEB_LEGAL_FILES) await cp(join(root, name), join(legal, name));
   await writeFile(
     join(assets, "android-build.json"),
     JSON.stringify(
@@ -76,6 +82,7 @@ export async function stageAssets(root, metadata) {
 export async function main(argv = process.argv.slice(2)) {
   if (argv.some((arg) => arg !== "--stage-only"))
     throw new Error("Usage: node scripts/android/build-web.mjs [--stage-only]");
+  const androidVersion = androidBuildVersion(process.env);
   const baseline = await checkParity(repoRoot);
   const { version } = JSON.parse(await readFile(join(repoRoot, "package.json"), "utf8"));
   if (!argv.includes("--stage-only")) {
@@ -90,8 +97,7 @@ export async function main(argv = process.argv.slice(2)) {
     sourceSha: baseline.currentSha,
     sourceDirty: baseline.sourceDirty,
     clientVersion: version,
-    versionName: process.env.ANDROID_VERSION_NAME || "5.4.8",
-    versionCode: Number(process.env.ANDROID_VERSION_CODE || "50408"),
+    ...androidVersion,
     builtAt: new Date().toISOString(),
     stageOnly: argv.includes("--stage-only"),
   });

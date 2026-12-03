@@ -8,6 +8,7 @@ import android.app.Instrumentation;
 import android.content.Intent;
 import android.os.Bundle;
 import android.webkit.WebView;
+import android.widget.TextView;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -84,7 +85,10 @@ public final class ScanPairingInstrumentedTest {
         while (System.currentTimeMillis() < deadline) {
             final boolean[] ready = {false};
             InstrumentationRegistry.getInstrumentation().runOnMainSync(
-                    () -> ready[0] = main.findViewById(R.id.connect).isEnabled());
+                    () -> {
+                        TextView status = main.findViewById(R.id.status);
+                        ready[0] = main.getText(R.string.runtime_ready).equals(status.getText());
+                    });
             if (ready[0]) return;
             Thread.sleep(250);
         }

@@ -736,7 +736,7 @@ export const ModelConfigSelect = memo(function ModelConfigSelectComponent({
                       </DropdownMenuSubTrigger>
                       <DropdownMenuSubContent
                         className={cn(
-                          "max-h-72 overflow-y-auto",
+                          "max-h-[min(18rem,var(--radix-dropdown-menu-content-available-height))]",
                           // 固定宽度会提前截断模型名；按内容扩展，并让可用空间优先于最小宽度。
                           providerSubmenuClassName ??
                             "w-max min-w-[min(12rem,var(--radix-dropdown-menu-content-available-width))] max-w-(--radix-dropdown-menu-content-available-width)",

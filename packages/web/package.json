@@ -5,7 +5,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "node --test \"test/*.test.mjs\"",
+    "test": "node --import tsx --test \"test/*.test.mjs\"",
+    "test:mobile:contract": "node --import tsx --test test/pairingCredentialStore.test.mjs test/pairingFrames.test.mjs test/mirrorReconnect.test.mjs",
+    "test:mobile:layout": "node --test --test-concurrency=1 test/mobile-settings-dialogs.test.mjs test/mobile-workspace-overlays.test.mjs",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix"
   },

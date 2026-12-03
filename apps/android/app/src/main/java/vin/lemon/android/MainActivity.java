@@ -68,6 +68,7 @@ public final class MainActivity extends Activity {
     private static final String PREFERENCES = "runtime";
     private static final String LAST_ORIGIN = "last_origin";
     private static final String LAST_PAGE = "last_page";
+    private static final String LAST_MIRROR_PAGE = "last_mirror_page";
     private static final int FILE_PICKER = 31;
     private static final int SCAN_REQUEST = 32;
     private static final int NOTIFICATION_PERMISSION = 33;
@@ -128,7 +129,6 @@ public final class MainActivity extends Activity {
     private TextView status;
     private TextView version;
     private Button connectButton;
-    private Button scanButton;
     private TextView previousOrigin;
     private ProgressBar loadProgress;
     private WebView webView;
@@ -144,6 +144,7 @@ public final class MainActivity extends Activity {
     /** 已有启动线程时登记的页面唤醒回调；启动成功后只执行一次。 */
     private Runnable afterRuntimeReady;
     private boolean syncing;
+    private boolean resettingRuntime;
     private String pendingRestore;
     private SystemBarHelper systemBarHelper;
     /** 已到达但页面尚未就绪的 OAuth 回调；页面确认收到后清除。 */
@@ -170,10 +171,6 @@ public final class MainActivity extends Activity {
         status = findViewById(R.id.status);
         version = findViewById(R.id.version);
         connectButton = findViewById(R.id.connect);
-        scanButton = findViewById(R.id.scan_sync);
-        // 扫码不依赖本机 Node：MIRROR 可直接进入，COPY 在导入前才检查端口。
-        // 运行时启动中或失败时仍允许打开扫码页。
-        scanButton.setEnabled(true);
         resumeMirrorButton = findViewById(R.id.resume_mirror);
         previousOrigin = findViewById(R.id.previous_address);
         loadProgress = findViewById(R.id.load_progress);
@@ -192,11 +189,12 @@ public final class MainActivity extends Activity {
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
         }
         connectButton.setOnClickListener(view -> launchRuntime());
-        scanButton.setOnClickListener(view -> startScan());
+        findViewById(R.id.scan_sync).setOnClickListener(view -> startScan());
         resumeMirrorButton.setOnClickListener(view -> {
-            String saved = RestorablePage.restore(null, preferences.getString(LAST_PAGE, null));
+            String saved = savedMirrorPage();
             if (saved != null) launchRuntime(saved);
         });
+        updateHomeActions();
         findViewById(R.id.forget).setOnClickListener(view -> confirmReset());
         version.setText(getString(R.string.version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE));
         findViewById(R.id.check_update).setOnClickListener(view -> checkForUpdates(true));
@@ -214,8 +212,6 @@ public final class MainActivity extends Activity {
         }
         startRuntime();
         registerNetworkRecovery();
-        // 启动即检查（含 6 小时间隔节流）；发现新版本弹出更新日志。
-        autoCheckForUpdates();
         requestNotificationPermission();
         // 进程被杀后常驻的进行中通知不会自行消失；启动时清掉上一次的残留。
         TaskNotifications.clearStaleProgress(this);
@@ -332,8 +328,12 @@ public final class MainActivity extends Activity {
      */
     private void checkForUpdates(boolean manual) {
         final TextView updateStatus = findViewById(R.id.update_status);
-        if (manual) updateStatus.setText(R.string.update_checking);
-        Updater.check(this, new Updater.Callback() {
+        // CI 工件的独立包名不参加默认发布。历史共存包即使用 Debug 签名仍保留更新。
+        if ("vin.lemon.android.plus.ci".equals(BuildConfig.APPLICATION_ID)) {
+            if (manual) updateStatus.setText(R.string.update_ci_unavailable);
+            return;
+        }
+        boolean accepted = Updater.check(this, new Updater.Callback() {
             @Override public void onStatus(String message) {
                 updateStatus.setText(message);
             }
@@ -365,6 +365,8 @@ public final class MainActivity extends Activity {
                 Updater.install(MainActivity.this, apk);
             }
         });
+        // 自动与手动检查共用 Updater 单飞；被拒绝的重复请求不会收到回调。
+        if (accepted) updateStatus.setText(R.string.update_checking);
     }
 
     /** 发现新版本时展示更新日志并给出下载/稍后两条路（对齐主流客户端的更新体验）。 */
@@ -372,7 +374,7 @@ public final class MainActivity extends Activity {
         String notes = release.notes == null ? "" : release.notes.trim();
         String body = notes.isEmpty()
                 ? getString(R.string.update_available, release.version, current)
-                : getString(R.string.update_dialog_body, release.version, current, notes);
+                : getString(R.string.update_dialog_body, current, notes);
         showPrompt(new AlertDialog.Builder(this)
                 .setTitle(getString(R.string.update_dialog_title, release.version))
                 .setMessage(body)
@@ -612,6 +614,7 @@ public final class MainActivity extends Activity {
      * 已有启动在进行时只登记 {@code onReady}，不重复启动。
      */
     private void startRuntime(Runnable onReady) {
+        if (resettingRuntime) return;
         if (starter != null) {
             if (onReady != null) afterRuntimeReady = onReady;
             return;
@@ -628,7 +631,6 @@ public final class MainActivity extends Activity {
                     activeOrigin = new UrlPolicy.LocalOrigin(port);
                     preferences.edit().putString(LAST_ORIGIN, activeOrigin.origin()).apply();
                     connectButton.setEnabled(true);
-                    scanButton.setEnabled(true);
                     previousOrigin.setText(getString(R.string.local_origin, activeOrigin.origin()));
                     status.setText(R.string.runtime_ready);
                     starter = null;
@@ -656,8 +658,6 @@ public final class MainActivity extends Activity {
                     starter = null;
                     afterRuntimeReady = null;
                     connectButton.setEnabled(true);
-                    // 本机运行时失败不影响扫码：MIRROR 仍可直接打开，COPY 会提示重试。
-                    scanButton.setEnabled(true);
                     if (mirrorSessionHost == null) {
                         status.setText(getString(R.string.runtime_failed, message));
                     } else {
@@ -1038,8 +1038,9 @@ public final class MainActivity extends Activity {
                 | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         input.setHint(R.string.remote_url_hint);
         input.setSingleLine(false);
-        input.setMinLines(3);
-        input.setMaxLines(6);
+        // 横屏与大字模式唤起键盘后空间有限，不预留三行空白。
+        input.setMinLines(1);
+        input.setMaxLines(3);
         input.setPadding(getResources().getDimensionPixelSize(R.dimen.space_standard),
                 0, getResources().getDimensionPixelSize(R.dimen.space_standard), 0);
         AlertDialog dialog = new AlertDialog.Builder(this)
@@ -1058,20 +1059,13 @@ public final class MainActivity extends Activity {
                     input.requestFocus();
                     return;
                 }
-                // MIRROR 是 Worker 页面，不依赖本机 Node；只有 COPY 才需要本机回环端口。
-                if (payload.kind() == ScanPayload.Kind.COPY
-                        && (activeOrigin == null || activePort <= 0)) {
-                    dialog.dismiss();
-                    toast(R.string.scan_runtime_not_ready);
-                    startRuntime();
-                    return;
-                }
                 dialog.dismiss();
-                handleScan(value);
+                handleScan(payload);
             });
             input.requestFocus();
             dialog.getWindow().setSoftInputMode(
-                    android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                            | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         });
         showPrompt(dialog);
     }
@@ -1083,7 +1077,10 @@ public final class MainActivity extends Activity {
 
     /** 扫码结果只在这里分流；无法识别的内容不发起任何连接。 */
     private void handleScan(String value) {
-        ScanPayload payload = ScanPayload.parse(value);
+        handleScan(ScanPayload.parse(value));
+    }
+
+    private void handleScan(ScanPayload payload) {
         if (payload.kind() == ScanPayload.Kind.UNKNOWN) {
             toast(R.string.scan_unknown);
             return;
@@ -1098,12 +1095,16 @@ public final class MainActivity extends Activity {
     private void startCopySync(ScanPayload payload) {
         if (activeOrigin == null || activePort <= 0) {
             toast(R.string.scan_runtime_not_ready);
+            startRuntime();
             return;
         }
-        if (syncing) return;
+        if (syncing) {
+            toast(R.string.scan_syncing);
+            return;
+        }
         syncing = true;
-        scanButton.setEnabled(false);
         final int port = activePort;
+        final WebView previousPage = webView;
         toast(R.string.scan_syncing);
         new Thread(() -> {
             try {
@@ -1112,10 +1113,10 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     syncing = false;
-                    scanButton.setEnabled(true);
                     UrlPolicy.LocalOrigin current = activeOrigin;
-                    if (current == null) {
-                        toast(R.string.sync_failed);
+                    // 复制成功不代表仍有权导航；用户期间可能另开了远控/工作区。
+                    if (webView != previousPage || current == null || activePort != port) {
+                        toast(R.string.sync_saved);
                         return;
                     }
                     toast(R.string.sync_completed);
@@ -1125,7 +1126,6 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     syncing = false;
-                    scanButton.setEnabled(true);
                     toast(messageFor(exception.failure()));
                 });
             }
@@ -1260,11 +1260,13 @@ public final class MainActivity extends Activity {
         fileOwner = null;
     }
 
+    private String savedMirrorPage() {
+        return RestorablePage.restore(null, preferences.getString(LAST_MIRROR_PAGE,
+                preferences.getString(LAST_PAGE, null)));
+    }
+
     private void updateHomeActions() {
-        scanButton.setEnabled(true);
-        resumeMirrorButton.setVisibility(
-                RestorablePage.restore(null, preferences.getString(LAST_PAGE, null)) == null
-                        ? View.GONE : View.VISIBLE);
+        resumeMirrorButton.setVisibility(savedMirrorPage() == null ? View.GONE : View.VISIBLE);
     }
 
     /** 网络信号只驱动既有页面，不在原生层建立第二条 socket。 */
@@ -1352,7 +1354,11 @@ public final class MainActivity extends Activity {
     private void rememberPage(String url) {
         String record = RestorablePage.capture(activeOrigin, url);
         if (record == null) return;
-        preferences.edit().putString(LAST_PAGE, record).apply();
+        SharedPreferences.Editor editor = preferences.edit().putString(LAST_PAGE, record);
+        // 冷启动恢复最近页面；手动镜像入口不能被随后打开的本机页覆盖。
+        String mirror = RestorablePage.restore(null, record);
+        if (mirror != null) editor.putString(LAST_MIRROR_PAGE, mirror);
+        editor.apply();
         updateHomeActions();
     }
 
@@ -1380,9 +1386,8 @@ public final class MainActivity extends Activity {
                     history.getItemAtIndex(previous).getUrl())) {
                 cancelFileCallback();
                 webView.goBack();
-            } else if (UrlPolicy.localNavigation(activeOrigin, webView.getUrl())
-                    == UrlPolicy.Navigation.MIRROR) {
-                // 关闭镜像页回到本机客户端；两个 origin 的存储互不可见。
+            } else if (mirrorSessionHost != null && activeOrigin != null) {
+                // 本机就绪时返回本机；未就绪时走下面的首页分支，不把用户困在镜像页。
                 launchRuntime();
             } else {
                 showHome();
@@ -1401,20 +1406,20 @@ public final class MainActivity extends Activity {
                 .setMessage(R.string.reset_message)
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.reset_confirm, (dialog, which) -> {
-                    // 运行时线程还在解包/启动时删目录会与写入竞争；宁可让用户稍后重试。
-                    if (starter != null) {
+                    // 解包、启动或会话入库时不能同时删除运行时及其数据。
+                    if (starter != null || syncing || resettingRuntime) {
                         toast(R.string.runtime_busy);
                         return;
                     }
+                    resettingRuntime = true;
                     disposeWebView();
                     CookieManager.getInstance().removeAllCookies(null);
                     WebStorage.getInstance().deleteAllData();
                     preferences.edit().clear().apply();
+                    pendingRestore = null;
                     activeOrigin = null;
                     activePort = 0;
                     connectButton.setEnabled(false);
-                    // 扫码与 MIRROR 不依赖本机 Node，重置期间保持可用。
-                    scanButton.setEnabled(true);
                     resumeMirrorButton.setVisibility(View.GONE);
                     previousOrigin.setText(R.string.no_previous);
                     status.setText(R.string.starting_runtime);
@@ -1429,9 +1434,8 @@ public final class MainActivity extends Activity {
                         AndroidRuntime.deleteRecursively(new File(getFilesDir(), "workspace"));
                         runOnUiThread(() -> {
                             if (isFinishing() || isDestroyed()) return;
+                            resettingRuntime = false;
                             forgetButton.setEnabled(true);
-                            // 远控只依赖 Worker；清理完成后即可重新扫码，不等本机 Node。
-                            scanButton.setEnabled(true);
                             startRuntime();
                         });
                     }, "lcode-runtime-reset").start();

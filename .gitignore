@@ -118,6 +118,12 @@ nul
 !/packages/web/test/mirrorReconnect.test.mjs
 !/packages/web/test/fixtures/mobile-pairing-reconnect.html
 !/packages/web/test/fixtures/mobile-pairing-reconnect.tsx
+!/packages/web/test/mobile-settings-dialogs.test.mjs
+!/packages/web/test/fixtures/mobile-settings-dialogs.html
+!/packages/web/test/fixtures/mobile-settings-dialogs.tsx
+!/packages/web/test/mobile-workspace-overlays.test.mjs
+!/packages/web/test/fixtures/mobile-workspace-overlays.html
+!/packages/web/test/fixtures/mobile-workspace-overlays.tsx
 !/packages/web/test/runtime-environment.test.mjs
 !/packages/web/test/runtime-environment-composer-cases.mjs
 !/packages/web/test/runtime-environment-scope-cases.mjs

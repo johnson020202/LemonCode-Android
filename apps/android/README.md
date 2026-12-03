@@ -1,58 +1,36 @@
-# LemonCode Android：独立运行 + 远程控制
+# LemonCode Android 工程
 
-APK 内置 Node 运行时、上游本地服务端、Agent CLI 与共享 Web 客户端，默认全部在手机内执行、不需要电脑在线。同时支持扫电脑上的二维码进入两种协同模式：
-
-- **远程控制（MIRROR）**：扫电脑上「远程控制」二维码（`https://<host>/p/<roomId>#c=<capability>`），加入电脑的远控房间，在手机上直接操作电脑工作区；配对与数据通道走 Cloudflare Workers 隧道，凭据只保存在本机。
-- **会话同步（COPY）**：扫电脑上「设备同步」二维码（`http://<局域网IP>:<port>/sync/sessions/<id>#k=<token>`），把电脑上的单条会话快照一次性拉取到本机继续；走局域网直连，token 一次性有效。
+安装、使用与产品能力见 [Android 用户指南](../../ANDROID.md)。本文件只维护打包、运行边界和本地构建入口。
 
 ## 运行结构
 
 ```text
 APK（arm64-v8a）
-├── jniLibs/arm64-v8a/lib*.so       Node、bash、Git、rg 等 ELF（Android 只允许从这里执行随包二进制）
+├── jniLibs/arm64-v8a/lib*.so           Node、bash、Git、rg 等运行时二进制
 └── assets/
-    ├── runtime/runtime-payload.tar 应用数据：server bundle、Agent CLI、Web 产物、内置 Provider 配置
-    ├── runtime/runtime-manifest.json 链接表与 payload SHA-256
-    └── www/                        共享前端（用于打包，运行时以 server/www 提供）
-
-启动：解包 → 在 usr/bin、usr/lib 建立指向 nativeLibraryDir 的符号链接
-     → 启动 node server/entry-http.mjs（监听 127.0.0.1:<内核分配端口>）
-     → WebView 打开 http://127.0.0.1:<port>/
+    ├── runtime/runtime-payload.tar    本机服务端、Agent CLI、server/www、内置 Provider 配置
+    └── runtime/runtime-manifest.json  链接表及 payload SHA-256
 ```
 
-- 本机服务端是上游 `packages/server` 的真实 HTTP/RPC 服务，`createLocalServices` 装配；Agent 由 `LCODE_AGENT_SERVER_COMMAND` 指向随包 `lcode.cjs`，会话、终端、文件、Git 都在手机内执行。
-- 只有一个 `Activity`，无原生 JS 桥；只允许回环地址明文 HTTP（网络安全配置仅对 127.0.0.1/localhost 放行），外部链接交给系统浏览器。
-- 远程控制走 Cloudflare Workers 隧道（默认 `https://code.lemon.vin`），配对 capability 只出现在二维码 fragment、不进服务器路径；会话同步只在局域网发生，token 一次性有效。两类二维码都由 `ScanPayload` 白名单分流，其它内容一律拒绝。
+- 共享 Web 构建先暂存于 `.android-tools/web-assets/www`，再放进 payload 的 `server/www`。这是 APK 内唯一的前端副本；不会另打包顶层 `assets/www`。
+- `MainActivity` 管理原生首页与 WebView；`ScanActivity` 负责相机和相册识别，`ScanPayload` 将结果分到 MIRROR、COPY 或拒绝。生成和解析二维码不要求使用同一前端。COPY 的桌面快照服务有独立局域网边界；手机的本机 HTTP 服务只监听回环。
+- `AndroidRuntime` 校验并解包 payload，重建指向 `nativeLibraryDir` 的链接，运行 `node server/entry-http.mjs`。服务复用 `createLocalServices`，由随包 `lcode.cjs` 承载 Agent。Plus 优先 `127.0.0.1:31235`（原版 31234），不把另一进程的工作区当作本机服务。构建时可用 `ANDROID_APPLICATION_ID=vin.lemon.android` 选择原版包名。
+- WebView 不使用通用 `addJavascriptInterface`。受限的 `lemonAndroid` 消息桥对 WebView 实例、来源、主框架及命令分别校验；APK 仅通过 SAF 选择和上传文件，不提供通用下载。更新 APK 走独立的校验与系统安装器流程。
+- Plus 有自定义 `lcodeplus://oauth/callback`，但也兼容 `lcode://`、`zcode://`；内置授权请求使用 `zcode://oauth/callback`。两版同时安装不代表旧 scheme 可无歧义路由。MIRROR 页面和电脑通过 Worker 连接，不由 Android 重建桌面 Host。
+- `node-pty` 不随本机服务打包。代码执行用的 shell 与交互终端是两条能力，前者存在不代表后者可用。
 
-## 构建
+## 本地构建
 
-需要 Node 24.21.0、pnpm 10.34.6、JDK 21、Android SDK 35。Windows/macOS 开发机均可；运行时来自 Termux 官方 apt 源的 aarch64 包，逐个校验 SHA-256。
+工具链见 [mise.toml](../../mise.toml)（Node、pnpm）及 [CI 指南](../../docs/android-ci.md)（JDK 21、Android SDK 35）。Termux aarch64 包逐个校验 SHA-256。
+
+从仓库根目录执行：
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 export NODE_OPTIONS=--max-old-space-size=6144
-node scripts/android/build-standalone.mjs      # Web + 服务端 + Agent + 运行时 + 打包数据
-cd apps/android && ./gradlew testDebugUnitTest lintDebug assembleDebug
-node ../../scripts/android/verify-apk.mjs      # 校验清单/链接/无 source map
+node scripts/android/build-standalone.mjs
+(cd apps/android && ./gradlew testDebugUnitTest lintDebug assembleDebug)
+node scripts/android/verify-apk.mjs
 ```
 
-产物：`apps/android/app/build/outputs/apk/debug/app-debug.apk`（约 145 MB）。`scripts/android/` 下各步骤也可单独运行。
-
-## 已知边界
-
-| 项目                             | 状态                                                                   |
-| -------------------------------- | ---------------------------------------------------------------------- |
-| 本机 Agent 会话、终端、文件、Git | 已接通并在 Android 15 模拟器上启动成功；真实模型对话需用户配置模型凭据 |
-| WebView 界面                     | 已加载真实共享客户端（已截图确认）                                     |
-| 扫码远程控制电脑（MIRROR）       | 协议与上游 v3.17.4 对齐；真机链路（Worker 隧道往返）待真机回归         |
-| 扫码同步会话到本机（COPY）       | 已实现；真机局域网拉取待回归                                           |
-| 文件下载/保存                    | 未实现                                                                 |
-| 应用内嵌浏览器 / Computer Use    | 依赖 Electron/桌面能力，未移植                                         |
-| 后台常驻                         | 仅进程存活期间运行；系统回收后需重开 App                               |
-| 插件市场 Git 安装                | 依赖 git 与网络，未单独验收                                            |
-| 自动更新（APK 内）               | 已实现（GitHub Releases + SHA-256 校验），需真机回归                   |
-| 正式签名                         | 已实现（CI 固定密钥签名 release），需真机回归覆盖升级                  |
-
-## 验证记录
-
-见 `docs/android-ci.md`。APK 构建成功不等于全功能验收；本文件不宣称已完成所有功能同步。
+Debug 产物：`apps/android/app/build/outputs/apk/debug/app-debug.apk`。正式包使用 `assembleRelease` 与可读的既有 keystore；缺签名或运行时产物时构建失败。版本、CI 发布规则和历史验证统一查阅 [CI 指南](../../docs/android-ci.md)；代码级范围和当前验证限制见 [5.4.10 审阅记录](../../docs/android-5.4.10-audit.md)。

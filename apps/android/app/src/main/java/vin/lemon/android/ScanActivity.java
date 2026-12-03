@@ -83,20 +83,18 @@ public final class ScanActivity extends Activity implements LifecycleOwner {
     }
 
     /**
-     * 扫码页是 edge-to-edge 的全屏取景；底部提示和按钮必须避开系统导航栏。
-     * 固定 padding 在不同导航模式/隐藏态下会遮住按钮，所以按真实 inset 追加。
+     * 取景仍铺满屏幕；控件滚动区避开四边 Insets，防止横屏侧边导航栏或挖孔遮挡按钮。
      */
     private void applyScanInsets() {
         View root = findViewById(R.id.scan_root);
         View controls = findViewById(R.id.scan_controls);
-        int baseBottom = controls.getPaddingBottom();
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             root.setOnApplyWindowInsetsListener((view, insets) -> {
-                Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
-                controls.setPadding(controls.getPaddingLeft(), controls.getPaddingTop(),
-                        controls.getPaddingRight(), baseBottom + bars.bottom);
-                return insets;
+                Insets safe = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                controls.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                return WindowInsets.CONSUMED;
             });
             WindowInsetsController controller = getWindow().getInsetsController();
             if (controller != null) {

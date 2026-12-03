@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { resolve } from "node:path";
+import { androidBuildVersion, resolveReleaseVersion } from "./version.mjs";
 
 const root = resolve(import.meta.dirname, "../..");
 
@@ -21,6 +22,8 @@ test("build workflow keeps verification gates and does not publish releases", as
   for (const command of [
     "pnpm typecheck",
     "pnpm lint",
+    "pnpm --dir packages/web test:mobile:contract",
+    "pnpm --dir packages/web test:mobile:layout",
     "testDebugUnitTest lintDebug assembleDebug",
     "check-parity.mjs",
     "build-standalone.mjs",
@@ -28,6 +31,8 @@ test("build workflow keeps verification gates and does not publish releases", as
   ]) {
     assert.ok(workflow.includes(command), `Missing gate: ${command}`);
   }
+  assert.match(workflow, /ANDROID_APPLICATION_ID: vin\.lemon\.android\.plus\.ci/u);
+  assert.match(workflow, /ANDROID_OAUTH_SCHEME: lcodeplusci/u);
   assert.doesNotMatch(workflow, /continue-on-error|pull_request_target/u);
 });
 
@@ -35,8 +40,10 @@ test("release workflow signs with repository secrets and never falls back to a d
   const workflow = await readFile(resolve(root, ".github/workflows/android-release.yml"), "utf8");
   assert.ok(workflow.includes("secrets.ANDROID_KEYSTORE_BASE64"));
   assert.ok(workflow.includes("assembleRelease"));
+  assert.ok(workflow.includes('node scripts/android/verify-apk.mjs "$apk"'));
   assert.match(workflow, /CN=Android Debug/u); // 断言显式拒绝 debug 证书
   assert.ok(workflow.includes("gh release create"));
+  assert.ok(workflow.includes('--target "$GITHUB_SHA"'));
   // 创建 Release 需要 job 级 contents: write；顶层仍保持只读。
   assert.match(
     workflow,
@@ -221,7 +228,11 @@ test("mirror cold start, recovery and power policy keep their ownership boundari
     /protected void onResume\(\) \{\s+super\.onResume\(\);\s+\/\/[^\n]+\s+MirrorKeepAliveService\.stop\(this\);/u,
   );
   assert.ok(activity.includes("if (source != webView || !request.isForMainFrame()) return;"));
-  assert.match(activity, /scanButton\.setEnabled\(true\);\s+startRuntime\(\);/u);
+  assert.doesNotMatch(
+    activity,
+    /scanButton\.setEnabled/u,
+    "scan stays available without the local runtime",
+  );
   assert.match(activity, /private void startScan\(\) \{\s+\/\/[^\n]+\s+startActivityForResult/u);
   assert.doesNotMatch(activity, /(?<![\w*.\s])webView\.onPause\(\)/u);
   const keepAlive = await readFile(
@@ -254,10 +265,8 @@ test("coexist build isolates package id, loopback port, test provider, and relea
   assert.ok(gradle.includes("PREFERRED_SERVER_PORT"));
   assert.ok(gradle.includes("UPDATE_ASSET_SUFFIX"));
   assert.ok(gradle.includes("OAUTH_SCHEME"));
-  assert.match(gradle, /ANDROID_VERSION_NAME'\)\.getOrElse\('5\.4\.8'\)/u);
-  const buildWeb = await readFile(resolve(root, "scripts/android/build-web.mjs"), "utf8");
-  assert.ok(buildWeb.includes('process.env.ANDROID_VERSION_NAME || "5.4.8"'));
-  assert.ok(buildWeb.includes('process.env.ANDROID_VERSION_CODE || "50408"'));
+  assert.match(gradle, /rootProject.file\('version.json'\)/u);
+  assert.deepEqual(androidBuildVersion({}), { versionName: "5.4.10", versionCode: 5041000 });
 
   const testManifest = await readFile(
     resolve(root, "apps/android/app/src/androidTest/AndroidManifest.xml"),
@@ -273,4 +282,93 @@ test("coexist build isolates package id, loopback port, test provider, and relea
   // 严禁在首选端口启动失败后盲连未知进程占用的回环端口（防止连到原版 App 服务端）
   assert.doesNotMatch(runtime, /awaitServerQuietly\(PREFERRED_PORT\)/u);
   assert.ok(runtime.includes("stopServer()"));
+});
+
+test("native scan controls use a scroll viewport and avoid system bars and display cutouts", async () => {
+  const source = "apps/android/app/src/main";
+  const layout = await readFile(resolve(root, source, "res/layout/activity_scan.xml"), "utf8");
+  assert.match(
+    layout,
+    /<ScrollView[\s\S]*?@\+id\/scan_controls[\s\S]*?@\+id\/scan_gallery[\s\S]*?@\+id\/scan_cancel[\s\S]*?<\/ScrollView>/u,
+  );
+  const scanner = await readFile(
+    resolve(root, source, "java/vin/lemon/android/ScanActivity.java"),
+    "utf8",
+  );
+  assert.match(scanner, /WindowInsets.Type.systemBars\(\) \| WindowInsets.Type.displayCutout\(\)/u);
+  assert.match(scanner, /controls.setPadding\(safe.left, safe.top, safe.right, safe.bottom\)/u);
+});
+
+test("native update checks and runtime reset respect operation admission", async () => {
+  const source = "apps/android/app/src/main/java/vin/lemon/android";
+  const activity = await readFile(resolve(root, source, "MainActivity.java"), "utf8");
+  const updater = await readFile(resolve(root, source, "Updater.java"), "utf8");
+  assert.match(updater, /static boolean check\(Activity activity, Callback callback\)/u);
+  assert.match(updater, /if \(!CHECK_IN_FLIGHT.compareAndSet\(false, true\)\) return false;/u);
+  assert.match(activity, /boolean accepted = Updater.check\(/u);
+  assert.equal(activity.match(/autoCheckForUpdates\(\);/gu)?.length, 1);
+  const check = activity.slice(
+    activity.indexOf("private void checkForUpdates("),
+    activity.indexOf("private void showUpdateDialog("),
+  );
+  assert.doesNotMatch(check, /BuildConfig.DEBUG/u);
+  assert.match(check, /BuildConfig.APPLICATION_ID/u);
+  assert.match(updater, /GET_SIGNING_CERTIFICATES/u);
+  assert.match(updater, /getApkContentsSigners/u);
+  assert.match(updater, /isCompatibleArchive\(/u);
+  assert.match(activity, /if \(accepted\) updateStatus.setText\(R.string.update_checking\);/u);
+  assert.match(activity, /if \(starter != null \|\| syncing \|\| resettingRuntime\)/u);
+  assert.match(
+    activity,
+    /private void startRuntime\(Runnable onReady\) \{\s+if \(resettingRuntime\) return;/u,
+  );
+});
+
+test("relative Android release ordering preserves revision and supports the coexist upgrade", () => {
+  const tag = (name) => resolveReleaseVersion({ GITHUB_EVENT_NAME: "push", GITHUB_REF_NAME: name });
+  assert.deepEqual(tag("android-v5.4.6.1"), { versionName: "5.4.6.1", versionCode: 5040601 });
+  const v549 = tag("android-v5.4.9");
+  const v5410 = tag("android-v5.4.10");
+  assert.equal(v549.versionCode, 5040900);
+  assert.ok(v5410.versionCode > v549.versionCode);
+  assert.deepEqual(v5410, androidBuildVersion({}));
+  assert.equal(tag("android-v2100.0.0").versionCode, 2100000000);
+  for (const invalid of [
+    "v5.4.10",
+    "android-v5.4",
+    "android-v5.4.010",
+    "android-v5.4.6.0",
+    "android-v5.4.6.01",
+    "android-v5.4.10.100",
+    "android-v5.100.10",
+    "android-v2100.0.1",
+    "android-v0.0.0",
+    "android-v5.4.10\n",
+  ])
+    assert.throws(() => tag(invalid), /Android version/u);
+});
+
+test("manual release keeps its explicit version code even when dispatch selects a tag ref", () => {
+  const manual = (versionName, versionCode) =>
+    resolveReleaseVersion({
+      GITHUB_EVENT_NAME: "workflow_dispatch",
+      GITHUB_REF_TYPE: "tag",
+      GITHUB_REF_NAME: "android-v5.4.9",
+      INPUT_NAME: versionName,
+      INPUT_CODE: versionCode,
+    });
+  assert.deepEqual(manual("", ""), androidBuildVersion({}));
+  assert.deepEqual(manual("5.4.10", "5041001"), { versionName: "5.4.10", versionCode: 5041001 });
+  assert.throws(() => manual("5.4.10", ""), /both/u);
+  assert.throws(() => manual("5.4.10$(id)", "5041001"), /Android version/u);
+  for (const invalid of ["0", "01", "-1", "2100000001", "1e3"]) {
+    assert.throws(() => manual("5.4.10", invalid), /ANDROID_VERSION_CODE/u);
+  }
+  assert.deepEqual(
+    androidBuildVersion({
+      ANDROID_VERSION_NAME: "5.4.10-android",
+      ANDROID_VERSION_CODE: "90000000",
+    }),
+    { versionName: "5.4.10-android", versionCode: 90000000 },
+  );
 });

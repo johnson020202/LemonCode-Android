@@ -68,10 +68,14 @@ const commandCenterDialogClassName = cn(
   // 否则平台补偿会覆盖 top-16/sm:top-20，导致弹层掉到窗口中部。
   "top-16 max-h-[calc(100dvh-4.5rem)] -translate-y-0 sm:top-20 sm:max-h-[calc(100dvh-6rem)]",
   "platform-linux-desktop:top-16 sm:platform-linux-desktop:top-20",
+  // 软键盘或矮窗口中，固定预留 15rem 会让结果区变成零高；此时由整个命令面板滚动。
+  "[@media(max-height:480px)]:top-2 [@media(max-height:480px)]:max-h-[calc(100dvh-1rem)] [@media(max-height:480px)]:grid-rows-[minmax(0,1fr)]",
+  "[@media(max-height:480px)]:platform-linux-desktop:top-2",
 );
 const commandCenterListClassName = cn(
   quickPickListClassName,
   "max-h-[min(440px,calc(100dvh-15rem))]",
+  "[@media(max-height:480px)]:max-h-none [@media(max-height:480px)]:overflow-visible",
 );
 
 type CommandCenterSectionId = "commands" | "conversations" | "files";
@@ -985,7 +989,14 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
       description={intl.formatMessage({ id: "quickPick.description" })}
       className={commandCenterDialogClassName}
     >
-      <Command shouldFilter={false} loop className={quickPickCommandClassName}>
+      <Command
+        shouldFilter={false}
+        loop
+        className={cn(
+          quickPickCommandClassName,
+          "[@media(max-height:480px)]:min-h-0 [@media(max-height:480px)]:overflow-y-auto [@media(max-height:480px)]:*:shrink-0",
+        )}
+      >
         <div className="border-b border-border px-2 pt-2 pb-2">
           <div className="flex h-8 items-center gap-2 rounded-full border border-input-border bg-input px-2.5 transition-colors hover:border-input-border-hover focus-within:border-input-border-focused focus-within:bg-input-focused">
             <SearchIcon className="size-4 shrink-0 text-foreground-subtlest" />
@@ -993,7 +1004,7 @@ export const CommandCenterDialog = memo(function CommandCenterDialogComponent({
               value={rawQuery}
               onValueChange={setRawQuery}
               placeholder={intl.formatMessage({ id: "commandCenter.placeholder" })}
-              className="min-w-0 flex-1 bg-transparent text-ui-base leading-5 text-foreground outline-none placeholder:text-foreground-subtlest"
+              className="min-w-0 flex-1 bg-transparent text-ui-base leading-5 text-foreground outline-none placeholder:text-foreground-subtlest [@media(pointer:coarse)]:text-mobile-input-safe"
             />
           </div>
           <div
