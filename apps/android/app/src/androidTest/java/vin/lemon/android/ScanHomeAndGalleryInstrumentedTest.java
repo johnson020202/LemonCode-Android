@@ -3,6 +3,7 @@ package vin.lemon.android;
 import static org.junit.Assert.*;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.view.View;
@@ -36,7 +37,7 @@ public final class ScanHomeAndGalleryInstrumentedTest {
         ScanPairingInstrumentedTest.awaitRuntimeReady(main);
         InstrumentationRegistry.getInstrumentation().runOnMainSync(
                 () -> main.findViewById(R.id.connect).performClick());
-        ScanPairingInstrumentedTest.awaitWebViewText(main, "Scan to connect computer", 90_000);
+        ScanPairingInstrumentedTest.awaitWelcomeRemoteControls(main, 90_000);
 
         android.app.Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         android.app.Instrumentation.ActivityMonitor monitor = instrumentation.addMonitor(
@@ -46,14 +47,16 @@ public final class ScanHomeAndGalleryInstrumentedTest {
         android.app.Activity scanner = instrumentation.waitForMonitorWithTimeout(monitor, 15_000);
         assertNotNull("Welcome scan button must open the native scanner", scanner);
         instrumentation.runOnMainSync(scanner::finish);
+        ScanPairingInstrumentedTest.awaitResumed(main);
+        ScanPairingInstrumentedTest.awaitWelcomeRemoteControls(main, 15_000);
 
         ScanPairingInstrumentedTest.clickWebElement(main,
                 "document.querySelector('[data-testid=\\\"login-enter-remote-url\\\"]').click()");
-        ScanPairingInstrumentedTest.awaitNativeText(main, "填写远程网址", 10_000);
+        ScanPairingInstrumentedTest.awaitRemoteUrlDialog(main);
         ScanPairingInstrumentedTest.setNativeEditorText(main, "https://example.com");
-        ScanPairingInstrumentedTest.clickNativeButton(main, "连接");
-        ScanPairingInstrumentedTest.awaitNativeEditorError(main, "链接不完整或格式不正确");
-        ScanPairingInstrumentedTest.clickNativeButton(main, "取消");
+        ScanPairingInstrumentedTest.clickNativeButton(main, AlertDialog.BUTTON_POSITIVE);
+        ScanPairingInstrumentedTest.awaitNativeEditorError(main, R.string.remote_url_invalid);
+        ScanPairingInstrumentedTest.clickNativeButton(main, AlertDialog.BUTTON_NEGATIVE);
     }
 
     @Test public void scanControlsScrollToCancelInShortViewport() throws Exception {

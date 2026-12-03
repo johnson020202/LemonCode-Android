@@ -4,14 +4,23 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.fail;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Instrumentation;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.text.TextUtils;
+import android.view.View;
+import android.view.ViewGroup;
 import android.webkit.WebView;
+import android.widget.Button;
+import android.widget.EditText;
 import android.widget.TextView;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
+import androidx.test.runner.lifecycle.Stage;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -159,111 +168,134 @@ public final class ScanPairingInstrumentedTest {
         }
     }
 
-    static void awaitNativeText(MainActivity main, String expectedText, long timeoutMs)
-            throws Exception {
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        while (System.currentTimeMillis() < deadline) {
-            final boolean[] found = {false};
-            InstrumentationRegistry.getInstrumentation().runOnMainSync(
-                    () -> found[0] = containsText(dialogRoot(main), expectedText));
-            if (found[0]) return;
+    static void awaitWelcomeRemoteControls(MainActivity main, long timeoutMs) throws Exception {
+        long deadline = SystemClock.elapsedRealtime() + timeoutMs;
+        String lastResult = "WebView not mounted";
+        while (SystemClock.elapsedRealtime() < deadline) {
+            java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.atomic.AtomicReference<String> snapshot =
+                    new java.util.concurrent.atomic.AtomicReference<>("WebView not mounted");
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+                try {
+                    java.lang.reflect.Field field = MainActivity.class.getDeclaredField("webView");
+                    field.setAccessible(true);
+                    WebView webView = (WebView) field.get(main);
+                    if (webView == null) {
+                        latch.countDown();
+                        return;
+                    }
+                    webView.evaluateJavascript(
+                            "(() => { const visible = (id) => { const node = document.querySelector("
+                                    + "'[data-testid=' + id + ']'); "
+                                    + "return !!node && !node.disabled && node.getClientRects().length > 0; }; "
+                                    + "return [document.readyState, visible('login-scan-remote'), "
+                                    + "visible('login-enter-remote-url')]; })()",
+                            value -> {
+                                snapshot.set(value);
+                                latch.countDown();
+                            });
+                } catch (ReflectiveOperationException exception) {
+                    throw new AssertionError(exception);
+                }
+            });
+            if (latch.await(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                lastResult = snapshot.get();
+                if (lastResult != null && lastResult.endsWith(",true,true]")) return;
+            } else {
+                lastResult = "DOM evaluation did not return";
+            }
             Thread.sleep(250);
         }
-        fail("Native text not found: " + expectedText);
+        fail("Welcome remote controls not visible [document.readyState, scan, URL]: " + lastResult);
     }
 
-    private static android.view.View dialogRoot(MainActivity main) {
+    static void awaitResumed(MainActivity main) throws Exception {
+        long deadline = SystemClock.elapsedRealtime() + 15_000;
+        final Stage[] stage = {null};
+        while (SystemClock.elapsedRealtime() < deadline) {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(
+                    () -> stage[0] = ActivityLifecycleMonitorRegistry.getInstance()
+                            .getLifecycleStageOf(main));
+            if (stage[0] == Stage.RESUMED) return;
+            Thread.sleep(100);
+        }
+        fail("MainActivity did not resume after closing scanner; last stage=" + stage[0]);
+    }
+
+    private static AlertDialog activeDialog(MainActivity main) {
         try {
             java.lang.reflect.Field field = MainActivity.class.getDeclaredField("prompt");
             field.setAccessible(true);
-            android.app.AlertDialog dialog = (android.app.AlertDialog) field.get(main);
-            if (dialog != null && dialog.isShowing()) return dialog.getWindow().getDecorView();
-            return main.findViewById(android.R.id.content);
+            AlertDialog dialog = (AlertDialog) field.get(main);
+            return dialog != null && dialog.isShowing() ? dialog : null;
         } catch (ReflectiveOperationException exception) {
             throw new AssertionError(exception);
         }
     }
 
-    private static boolean containsText(android.view.View view, String expected) {
-        if (view instanceof android.widget.TextView
-                && ((android.widget.TextView) view).getText().toString().contains(expected)) {
-            return true;
-        }
-        if (view instanceof android.view.ViewGroup) {
-            android.view.ViewGroup group = (android.view.ViewGroup) view;
+    private static EditText findEditText(View view) {
+        if (view instanceof EditText) return (EditText) view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
             for (int i = 0; i < group.getChildCount(); i++) {
-                if (containsText(group.getChildAt(i), expected)) return true;
+                EditText found = findEditText(group.getChildAt(i));
+                if (found != null) return found;
             }
         }
-        return false;
+        return null;
     }
 
-    static void setNativeEditorText(MainActivity main, String value) throws Exception {
-        java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
-            android.widget.EditText input = findEditText(dialogRoot(main));
-            if (input == null) throw new AssertionError("Remote URL input not found");
-            input.setText(value);
-            latch.countDown();
-        });
-        if (!latch.await(5, java.util.concurrent.TimeUnit.SECONDS)) {
-            fail("Unable to set remote URL input");
-        }
+    private static EditText remoteUrlEditor(MainActivity main) {
+        AlertDialog dialog = activeDialog(main);
+        if (dialog == null || dialog.getWindow() == null) return null;
+        EditText input = findEditText(dialog.getWindow().getDecorView());
+        return input != null && TextUtils.equals(input.getHint(), main.getText(R.string.remote_url_hint))
+                ? input : null;
     }
 
-    static void awaitNativeEditorError(MainActivity main, String expectedText) throws Exception {
-        long deadline = System.currentTimeMillis() + 10_000;
-        while (System.currentTimeMillis() < deadline) {
-            final boolean[] matches = {false};
-            InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
-                android.widget.EditText input = findEditText(dialogRoot(main));
-                matches[0] = input != null && input.getError() != null
-                        && input.getError().toString().contains(expectedText);
-            });
-            if (matches[0]) return;
+    static void awaitRemoteUrlDialog(MainActivity main) throws Exception {
+        long deadline = SystemClock.elapsedRealtime() + 10_000;
+        final boolean[] found = {false};
+        while (SystemClock.elapsedRealtime() < deadline) {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(
+                    () -> found[0] = remoteUrlEditor(main) != null);
+            if (found[0]) return;
             Thread.sleep(250);
         }
-        fail("Remote URL error not shown: " + expectedText);
+        fail("Remote URL dialog did not display its editor (R.string.remote_url_hint)");
     }
 
-    private static android.widget.EditText findEditText(android.view.View view) {
-        if (view instanceof android.widget.EditText) return (android.widget.EditText) view;
-        if (view instanceof android.view.ViewGroup) {
-            android.view.ViewGroup group = (android.view.ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); i++) {
-                android.widget.EditText found = findEditText(group.getChildAt(i));
-                if (found != null) return found;
-            }
-        }
-        return null;
-    }
-
-    static void clickNativeButton(MainActivity main, String label) throws Exception {
-        java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+    static void setNativeEditorText(MainActivity main, String value) {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
-            android.widget.Button button = findButton(dialogRoot(main), label);
-            if (button == null) throw new AssertionError("Button not found: " + label);
-            button.performClick();
-            latch.countDown();
+            EditText input = remoteUrlEditor(main);
+            if (input == null) throw new AssertionError("Remote URL input not found");
+            input.setText(value);
         });
-        if (!latch.await(5, java.util.concurrent.TimeUnit.SECONDS)) {
-            fail("Unable to click native button: " + label);
-        }
     }
 
-    private static android.widget.Button findButton(android.view.View view, String label) {
-        if (view instanceof android.widget.Button
-                && ((android.widget.Button) view).getText().toString().equals(label)) {
-            return (android.widget.Button) view;
+    static void awaitNativeEditorError(MainActivity main, int expectedResId) throws Exception {
+        long deadline = SystemClock.elapsedRealtime() + 10_000;
+        final CharSequence[] actual = {null};
+        while (SystemClock.elapsedRealtime() < deadline) {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+                EditText input = remoteUrlEditor(main);
+                actual[0] = input == null ? null : input.getError();
+            });
+            if (TextUtils.equals(main.getText(expectedResId), actual[0])) return;
+            Thread.sleep(250);
         }
-        if (view instanceof android.view.ViewGroup) {
-            android.view.ViewGroup group = (android.view.ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); i++) {
-                android.widget.Button found = findButton(group.getChildAt(i), label);
-                if (found != null) return found;
+        fail("Remote URL error was not " + main.getResources().getResourceEntryName(expectedResId)
+                + "; last error=" + actual[0]);
+    }
+
+    static void clickNativeButton(MainActivity main, int which) {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            AlertDialog dialog = activeDialog(main);
+            Button button = dialog == null ? null : dialog.getButton(which);
+            if (button == null || !button.performClick()) {
+                throw new AssertionError("Unable to click remote URL dialog button " + which);
             }
-        }
-        return null;
+        });
     }
 
     private static void dismissLocalOnboarding(MainActivity main) throws Exception {
