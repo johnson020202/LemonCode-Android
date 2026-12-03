@@ -91,7 +91,7 @@ export async function main(argv = process.argv.slice(2)) {
     sourceDirty: baseline.sourceDirty,
     clientVersion: version,
     versionName: process.env.ANDROID_VERSION_NAME || "5.4.9",
-    versionCode: Number(process.env.ANDROID_VERSION_CODE || "50409"),
+    versionCode: Number(process.env.ANDROID_VERSION_CODE || "5040900"),
     builtAt: new Date().toISOString(),
     stageOnly: argv.includes("--stage-only"),
   });

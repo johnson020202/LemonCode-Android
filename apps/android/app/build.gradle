@@ -2,7 +2,7 @@ plugins {
     id 'com.android.application'
 }
 
-String codeText = providers.environmentVariable('ANDROID_VERSION_CODE').getOrElse('50409')
+String codeText = providers.environmentVariable('ANDROID_VERSION_CODE').getOrElse('5040900')
 if (!(codeText ==~ /[1-9][0-9]{0,9}/) || codeText.toLong() > 2100000000L) {
     throw new GradleException('ANDROID_VERSION_CODE must be an integer from 1 to 2100000000')
 }

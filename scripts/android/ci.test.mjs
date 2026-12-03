@@ -243,7 +243,7 @@ test("coexist build isolates package id, loopback port, test provider, and relea
   assert.match(gradle, /ANDROID_VERSION_NAME'\)\.getOrElse\('5\.4\.9'\)/u);
   const buildWeb = await readFile(resolve(root, "scripts/android/build-web.mjs"), "utf8");
   assert.ok(buildWeb.includes('process.env.ANDROID_VERSION_NAME || "5.4.9"'));
-  assert.ok(buildWeb.includes('process.env.ANDROID_VERSION_CODE || "50409"'));
+  assert.ok(buildWeb.includes('process.env.ANDROID_VERSION_CODE || "5040900"'));
 
   const testManifest = await readFile(
     resolve(root, "apps/android/app/src/androidTest/AndroidManifest.xml"),

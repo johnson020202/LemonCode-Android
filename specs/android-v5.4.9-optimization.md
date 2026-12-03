@@ -4,7 +4,7 @@
 
 本分支（`refactor/android-v5.4.9-optimization`，基线 `88936e4` = tag `android-v5.4.6.1`）对整仓做一次独立审计并落地优化：逻辑矛盾、简单需求复杂完成、多余赘述、重复的功能入口/页面展示；UI 不超出手机边界、不折叠；所有功能不丢失。
 
-- 交付形态为**分支更新**：默认版本对齐为 `versionName=5.4.9`、`versionCode=50409`（5|04|09，与既有 5 位版本号规律一致，且大于 5.4.6.1 的 50408）；不创建 tag / Release。
+- 交付形态为**分支更新 + 真机测试发布**（2026-12-03 起）：默认版本对齐为 `versionName=5.4.9`、`versionCode=5040900`（5|04|09|00，与设备既有共存链 5.4.7 的 5040700 同格式且更大，保证可在既有安装上覆盖升级）；以调试签名出包并发布 GitHub Release `android-v5.4.9`（手工上传，SHA-256 对照）。
 - 版本号为该对话框独立工作线，不沿用、不合并其它对话（5.4.7 / 5.4.8 等）的成果与版本结论。
 
 ## 审计覆盖（本轮实际扫描面）
@@ -26,7 +26,7 @@
    - 修复：删除 `reconnect` 按钮与对应字符串，保留 `connectButton` 单一入口，并移除字段 / `findViewById` / 监听器 / 成功启用 / 重置禁用共 5 处残余接线。
    - 功能不丢：重新打开即 `launchRuntime()` 打开本机工作区根路径，与保留按钮行为完全一致；`resume_mirror`（恢复上次远程控制）与扫码入口不受影响。
 2. **无引用字符串清理（多余赘述）**：删除 10 个全仓零引用字符串——`scan_ok`、`scan_camera_required_title`、`scan_camera_required_message`、`reconnect`、`bundle_missing`、`bundle_ready`、`home`、`metadata_unavailable`、`metadata`、`update_install`。
-3. **版本对齐（独立工作线）**：默认值 `5.4.9` / `50409`；`ci.test.mjs` 断言同步，并新增「原生首页唯一入口 + 清理清单不得回流」回归断言。
+3. **版本对齐（独立工作线）**：默认值 `5.4.9` / `5040900`（须大于设备既有共存包 5.4.7 的 5040700，否则覆盖升级被拒）；`ci.test.mjs` 断言同步，并新增「原生首页唯一入口 + 清理清单不得回流」回归断言。
 
 ## 所有者与不变量
 
@@ -43,5 +43,6 @@ flowchart LR
 
 - `node --test scripts/android/ci.test.mjs`：通过（版本断言 + 唯一入口 + 清理清单回归）。
 - `pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`：实际执行并如实报告。
-- Android `:app:testDebugUnitTest`（JDK 21 + 本机 SDK）：实际执行并如实报告；环境受限则明确标注未执行。
-- **未执行项**：真机 / 浏览器 360dp 视觉几何验收（本轮以静态判定 + 源码断言覆盖）；APK 端到端（未提供签名环境变量时不执行 release 链）。
+- Android `:app:testDebugUnitTest`、`assembleDebug`、`scripts/android/verify-apk.mjs`（JDK 21 + 本机 SDK）：实际执行并如实报告；环境受限则明确标注未执行。
+- 真机测试包：发布 GitHub Release `android-v5.4.9`（调试签名 `.plus` 测试包，可在既有共存安装上覆盖升级；`apksigner` / `aapt` / SHA-256 对照）。
+- **未执行项**：真机 / 浏览器 360dp 视觉几何验收（本轮以静态判定 + 源码断言覆盖；真机测试由用户执行）。
